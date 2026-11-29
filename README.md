@@ -29,7 +29,7 @@ https://github.com/user-attachments/assets/069eadf5-37ed-4b30-bd5c-e76d1ab798f5
 截止我编辑此文档时，BDP使用了2200万左右token，BBP使用了3600万token（以每个对话达到上下文长度上限100万token/一个对话估算）
 
 > [!IMPORTANT]
-> 下面的东西大多为 AI 编写的代码，我只经过可用性检查以及简单的安全性检查，可能仍然有 bug 尚未修复，请谨慎使用。
+> 这两个小东西里面的代码全部由AI编写，所以会有大量的史山代码，不建议使用此项目进行代码学习，最多让其他AI供参考使用
 
 ### 1. BetterDouyinPlayer
 
