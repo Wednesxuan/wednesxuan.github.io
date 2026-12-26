@@ -279,7 +279,8 @@
     function showSourceFallbackPrompt(option) {
         state.fallbackOption = option;
         els.sourceFallbackText.textContent = option.message;
-        els.sourceFallbackButton.textContent = option.buttonText;
+        els.sourceFallbackButton.textContent = option.buttonText || '';
+        els.sourceFallbackButton.hidden = !option.buttonText;
         els.sourceFallback.hidden = false;
     }
 
@@ -291,6 +292,18 @@
         if (option) {
             if (!keepLoading) hideLoading();
             showSourceFallbackPrompt(option);
+            return;
+        }
+
+        if (keepLoading) {
+            const quality = state.qualities[state.activeQuality];
+            const sourceText = quality
+                ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
+                : '';
+            showSourceFallbackPrompt({
+                kind: 'timeout',
+                message: `${sourceText}5 秒内没有正常播放，仍在继续加载…`
+            });
             return;
         }
 
