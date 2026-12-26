@@ -165,7 +165,19 @@ async function requestDetail(awemeId) {
     if (!uifid) throw new Error('没有拿到 UIFID');
 
     const timestamp = String(Math.floor(Date.now() / 1000));
-    const query = new URLSearchParams({ aweme_id: awemeId, aid: AID, uifid, timestamp }).toString();
+    const query = new URLSearchParams([
+        ['device_platform', 'webapp'],
+        ['aid', AID],
+        ['channel', 'channel_pc_web'],
+        ['aweme_id', awemeId],
+        ['pc_client_type', '1'],
+        ['version_code', '190500'],
+        ['version_name', '19.5.0'],
+        ['cookie_enabled', 'true'],
+        ['platform', 'PC'],
+        ['uifid', uifid],
+        ['timestamp', timestamp]
+    ]).toString();
     const signature = md5Hex(`${uifid}_${timestamp}_${SEC_SDK_SALT}_${query}`);
 
     const detailUrl = `https://www.douyin.com/aweme/v1/web/aweme/detail/?${query}&x-secsdk-web-signature=${signature}`;

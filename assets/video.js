@@ -520,9 +520,12 @@
     }
 
     function renderSourceNames(info) {
-        const parts = typeof info.source === 'string'
-            ? info.source.split('/').map(part => part.trim()).filter(Boolean)
-            : [];
+        let parts = [];
+        if (typeof info.source === 'string') {
+            parts = info.source.split('/').map(part => part.trim()).filter(Boolean);
+        } else if (info.source !== undefined && info.source !== null && String(info.source).trim()) {
+            parts = [getSourceLabel(info.source)];
+        }
         const links = info?.sourceLinks && typeof info.sourceLinks === 'object' && !Array.isArray(info.sourceLinks)
             ? info.sourceLinks
             : {};
