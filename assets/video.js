@@ -241,7 +241,7 @@
         if (role === 'direct' && !state.usingMirror && quality.mirrorSrc) {
             return {
                 kind: 'mirror',
-                message: `${currentName} 5 秒内没有成功开始播放`,
+                message: `${currentName} 5 秒内没有正常播放`,
                 buttonText: '切换到 gh-proxy 镜像'
             };
         }
@@ -253,7 +253,7 @@
                 return {
                     kind: 'source',
                     sourceIndex: index,
-                    message: `${currentName} 5 秒内没有成功开始播放`,
+                    message: `${currentName} 5 秒内没有正常播放`,
                     buttonText: `切换到 ${getSourceLabel(state.sources[index].source)}`
                 };
             }
@@ -269,13 +269,13 @@
         els.sourceFallback.hidden = false;
     }
 
-    function handleSourceFailure(title, detail, code) {
+    function handleSourceFailure(title, detail, code, keepLoading = false) {
         window.clearTimeout(state.fallbackTimer);
         state.fallbackTimer = 0;
 
         const option = getNextSourceFallback();
         if (option) {
-            hideLoading();
+            if (!keepLoading) hideLoading();
             showSourceFallbackPrompt(option);
             return;
         }
@@ -294,7 +294,7 @@
             const sourceText = quality
                 ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
                 : '';
-            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有成功开始播放。${sourceText}`, '106');
+            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有正常播放。${sourceText}`, '106', true);
         }, 5000);
     }
 
@@ -1298,7 +1298,7 @@
         if (!group) return;
 
         closeMenus();
-        if (index === state.activeSource) return;
+        if (index === state.activeSource && state.ready) return;
 
         if (getSourceRole(group.source) === 'direct') {
             for (const qualityIndex of group.indices) {
@@ -1318,17 +1318,30 @@
         if (!next) return;
 
         closeMenus();
-        if (index === state.activeQuality) return;
+        if (index === state.activeQuality && state.ready) return;
 
         const video = els.video;
         const resumeTime = video.currentTime || 0;
         const wasPlaying = !video.paused && !video.ended;
+        const wasInError = !state.ready;
 
         state.activeQuality = index;
         state.usingMirror = false;
         els.qualityLabel.textContent = next.label;
         renderQualityMenu();
         ensureBitrateDetection();
+
+        if (wasInError) {
+            els.playerMessage.hidden = true;
+            els.playerMessageCode.hidden = true;
+            delete els.player.dataset.errorCode;
+            state.ready = true;
+            els.player.dataset.ready = 'true';
+            state.started = false;
+            els.player.dataset.started = 'false';
+            startPlayback();
+            return;
+        }
 
         if (!state.started) return;
 
@@ -1463,6 +1476,7 @@
     els.video.addEventListener('waiting', () => {
         if (!state.ready || els.video.paused) return;
         showLoading('正在缓冲…');
+        if (!state.fallbackTimer && els.sourceFallback.hidden) armSourceWatchdog();
     });
 
     els.video.addEventListener('playing', () => {

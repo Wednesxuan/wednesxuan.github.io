@@ -19,6 +19,11 @@
             "url": "https://github.com/Wednesxuan/wednesxuan.github.io/releases/download/video/2.mp4"
         },
         {
+            "label": "144P",
+            "source": 0,
+            "url": "video-144p.mp4"
+        },
+        {
             "label": "720P",
             "source": "bilibili",
             "url": "/api/bilibili-video?bvid=BV1AEWszDE8i&cid=33178061834&qn=64"
