@@ -32,6 +32,9 @@
         playerMessageDetail: $('playerMessageDetail'),
         playerMessageCode: $('playerMessageCode'),
         playerRetry: $('playerRetry'),
+        sourceFallback: $('sourceFallback'),
+        sourceFallbackText: $('sourceFallbackText'),
+        sourceFallbackButton: $('sourceFallbackButton'),
         videoTitle: $('videoTitle'),
         metaChips: $('metaChips'),
         publishedChip: $('publishedChip'),
@@ -117,7 +120,10 @@
         pendingSeek: null,
         bufferedRatio: 0,
         hideTimer: 0,
-        statsTimer: 0
+        statsTimer: 0,
+        fallbackTimer: 0,
+        fallbackOption: null,
+        usingMirror: false
     };
 
     const bitrateCache = new Map();
@@ -200,6 +206,119 @@
         if (source === 0 || source === '0') return 'GitHub';
         if (typeof source === 'string' && source.trim()) return `${getSourceDisplayName(source)}[外链]`;
         return '未知来源';
+    }
+
+    function getSourceRole(source) {
+        if (source === 0 || source === '0') return 'direct';
+        const name = typeof source === 'string' ? source.trim().toLowerCase() : '';
+        if (name.includes('douyin')) return 'douyin';
+        if (name.includes('bilibili')) return 'bilibili';
+        return name;
+    }
+
+    function findSourceIndexByRole(role) {
+        return state.sources.findIndex(group => getSourceRole(group.source) === role);
+    }
+
+    function hideSourceFallbackPrompt() {
+        els.sourceFallback.hidden = true;
+        state.fallbackOption = null;
+    }
+
+    function clearSourceWatchdog() {
+        window.clearTimeout(state.fallbackTimer);
+        state.fallbackTimer = 0;
+        hideSourceFallbackPrompt();
+    }
+
+    function getNextSourceFallback() {
+        const quality = state.qualities[state.activeQuality];
+        if (!quality) return null;
+
+        const role = getSourceRole(quality.source ?? state.info?.source);
+        const currentName = state.usingMirror ? '镜像' : (role === 'direct' ? '直连' : getSourceLabel(quality.source));
+
+        if (role === 'direct' && !state.usingMirror && quality.mirrorSrc) {
+            return {
+                kind: 'mirror',
+                message: `${currentName} 5 秒内没有加载出视频时长`,
+                buttonText: '切换到 gh-proxy 镜像'
+            };
+        }
+
+        if (role === 'direct' || role === 'douyin') {
+            let index = findSourceIndexByRole(role === 'direct' ? 'douyin' : 'bilibili');
+            if (index < 0 && role === 'direct') index = findSourceIndexByRole('bilibili');
+            if (index >= 0) {
+                return {
+                    kind: 'source',
+                    sourceIndex: index,
+                    message: `${currentName} 5 秒内没有加载出视频时长`,
+                    buttonText: `切换到 ${getSourceLabel(state.sources[index].source)}`
+                };
+            }
+        }
+
+        return null;
+    }
+
+    function showSourceFallbackPrompt(option) {
+        state.fallbackOption = option;
+        els.sourceFallbackText.textContent = option.message;
+        els.sourceFallbackButton.textContent = option.buttonText;
+        els.sourceFallback.hidden = false;
+    }
+
+    function handleSourceFailure(title, detail, code) {
+        window.clearTimeout(state.fallbackTimer);
+        state.fallbackTimer = 0;
+
+        const option = getNextSourceFallback();
+        if (option) {
+            hideLoading();
+            showSourceFallbackPrompt(option);
+            return;
+        }
+
+        showPlayerError(title, detail, code);
+    }
+
+    function armSourceWatchdog() {
+        window.clearTimeout(state.fallbackTimer);
+        hideSourceFallbackPrompt();
+        state.fallbackTimer = window.setTimeout(() => {
+            state.fallbackTimer = 0;
+            if (!state.started) return;
+            const duration = els.video.duration;
+            if (Number.isFinite(duration) && duration > 0) return;
+
+            const quality = state.qualities[state.activeQuality];
+            const sourceText = quality
+                ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
+                : '';
+            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有加载出视频时长。${sourceText}`, '106');
+        }, 5000);
+    }
+
+    function runSourceFallback() {
+        const option = state.fallbackOption;
+        if (!option) return;
+
+        if (option.kind === 'mirror') {
+            const quality = state.qualities[state.activeQuality];
+            if (!quality?.mirrorSrc) return;
+            clearSourceWatchdog();
+            state.usingMirror = true;
+            quality.src = quality.mirrorSrc;
+            retryPlayback();
+            return;
+        }
+
+        if (option.kind === 'source') {
+            clearSourceWatchdog();
+            state.usingMirror = false;
+            switchSource(option.sourceIndex);
+        }
     }
 
     function formatBitrate(value, codec) {
@@ -998,6 +1117,9 @@
     function showPlayerError(title, detail, code = '') {
         state.ready = false;
         clearTimeout(state.hideTimer);
+        window.clearTimeout(state.fallbackTimer);
+        state.fallbackTimer = 0;
+        hideSourceFallbackPrompt();
         els.player.dataset.ready = 'false';
         els.player.dataset.playing = 'false';
         els.player.dataset.errorCode = code;
@@ -1010,6 +1132,37 @@
         els.playerMessage.hidden = false;
     }
 
+    function retryPlayback() {
+        els.playerMessage.hidden = true;
+        els.playerMessageCode.hidden = true;
+        delete els.player.dataset.errorCode;
+        els.player.classList.remove('controls-hidden');
+
+        if (!state.info || !state.qualities.length) {
+            state.ready = false;
+            boot();
+            return;
+        }
+
+        const quality = state.qualities[state.activeQuality];
+        if (!quality) return;
+
+        const video = els.video;
+        const resumeTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        bitrateCache.delete(quality.src);
+        state.ready = true;
+        els.player.dataset.ready = 'true';
+        state.started = false;
+        els.player.dataset.started = 'false';
+
+        startPlayback();
+        if (resumeTime > 0) {
+            video.addEventListener('loadedmetadata', () => {
+                try { video.currentTime = Math.min(resumeTime, video.duration || resumeTime); } catch { /* 忽略无法定位的情况 */ }
+            }, { once: true });
+        }
+    }
+
     function returnToPoster() {
         const video = els.video;
 
@@ -1020,6 +1173,9 @@
         state.started = false;
         state.seeking = false;
         state.pendingSeek = null;
+        window.clearTimeout(state.fallbackTimer);
+        state.fallbackTimer = 0;
+        hideSourceFallbackPrompt();
         hideLoading();
         els.player.dataset.started = 'false';
         els.player.dataset.playing = 'false';
@@ -1045,7 +1201,7 @@
                     return;
                 }
 
-                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。', '105');
+                handleSourceFailure('播放失败', '浏览器未能开始播放，请检查视频格式或地址。', '105');
             });
         }
     }
@@ -1064,6 +1220,7 @@
             video.preload = 'auto';
             video.src = quality.src;
             video.load();
+            armSourceWatchdog();
             ensureBitrateDetection();
         }
 
@@ -1144,6 +1301,14 @@
         closeMenus();
         if (index === state.activeSource) return;
 
+        if (getSourceRole(group.source) === 'direct') {
+            for (const qualityIndex of group.indices) {
+                const quality = state.qualities[qualityIndex];
+                if (quality?.directSrc) quality.src = quality.directSrc;
+            }
+        }
+
+        state.usingMirror = false;
         state.activeSource = index;
         renderSourceMenu();
         switchQuality(group.indices[0]);
@@ -1161,6 +1326,7 @@
         const wasPlaying = !video.paused && !video.ended;
 
         state.activeQuality = index;
+        state.usingMirror = false;
         els.qualityLabel.textContent = next.label;
         renderQualityMenu();
         ensureBitrateDetection();
@@ -1180,6 +1346,7 @@
         showLoading('正在加载视频…');
         video.src = next.src;
         video.load();
+        armSourceWatchdog();
         wakeControls();
     }
 
@@ -1188,6 +1355,13 @@
         if (cover) els.video.poster = cover;
 
         state.qualities = resolveQualities(info);
+        for (const quality of state.qualities) {
+            if (getSourceRole(quality.source) !== 'direct' || !/^https?:\/\//i.test(quality.src)) continue;
+            quality.directSrc = quality.src;
+            if (quality.src.startsWith('https://github.com/')) {
+                quality.mirrorSrc = `https://gh-proxy.com/${quality.src}`;
+            }
+        }
         state.sources = groupQualitiesBySource(state.qualities, info);
 
         if (!state.qualities.length) {
@@ -1197,6 +1371,8 @@
 
         state.activeSource = 0;
         state.activeQuality = 0;
+        state.usingMirror = false;
+        clearSourceWatchdog();
         renderSourceMenu();
         els.qualityLabel.textContent = state.qualities[0].label;
         renderQualityMenu();
@@ -1259,10 +1435,18 @@
         els.seek.disabled = false;
         els.video.playbackRate = state.rate;
         updateTimeUI();
+        clearSourceWatchdog();
     });
 
     els.video.addEventListener('timeupdate', updateTimeUI);
-    els.video.addEventListener('durationchange', updateTimeUI);
+    els.video.addEventListener('durationchange', () => {
+        updateTimeUI();
+        if (Number.isFinite(els.video.duration) && els.video.duration > 0) {
+            window.clearTimeout(state.fallbackTimer);
+            state.fallbackTimer = 0;
+            hideSourceFallbackPrompt();
+        }
+    });
     els.video.addEventListener('progress', updateBufferedUI);
     els.video.addEventListener('volumechange', updateVolumeUI);
 
@@ -1309,7 +1493,7 @@
             ? `当前浏览器无法播放这个视频（格式不支持或地址不可用）。${sourceText}`
             : `请检查视频地址或网络连接。${sourceText}`;
         console.error('[播放器] 视频加载失败', { code: errorCode, source: quality?.src, error: els.video.error });
-        showPlayerError('视频加载失败', detail, errorCode);
+        handleSourceFailure('视频加载失败', detail, errorCode);
     });
 
     // ---------------------------------------------------------
@@ -1449,7 +1633,8 @@
     els.player.addEventListener('pointermove', wakeControls);
     els.player.addEventListener('pointerdown', wakeControls);
 
-    els.playerRetry.addEventListener('click', () => window.location.reload());
+    els.playerRetry.addEventListener('click', retryPlayback);
+    els.sourceFallbackButton.addEventListener('click', runSourceFallback);
 
     // ---------------------------------------------------------
     // 键盘快捷键

@@ -16,7 +16,7 @@
         {
             "label": "原画",
             "source": 0,
-            "url": "/api/github-release?tag=video&asset=2.mp4"
+            "url": "https://github.com/Wednesxuan/wednesxuan.github.io/releases/download/video/2.mp4"
         },
         {
             "label": "720P",
