@@ -1091,6 +1091,7 @@
         if (!els.video.paused && !els.video.ended) {
             state.hideTimer = window.setTimeout(() => {
                 if (document.querySelector('.player-menu:not([hidden])')) return;
+                if (state.loading || !els.sourceFallback.hidden) return;
                 if (!els.video.paused && !els.video.ended) {
                     els.player.classList.add('controls-hidden');
                 }
@@ -1467,6 +1468,7 @@
     els.video.addEventListener('playing', () => {
         hideLoading();
         clearSourceWatchdog();
+        wakeControls();
     });
 
     els.video.addEventListener('canplay', () => {
