@@ -39,11 +39,12 @@
         infoFileLink: $('infoFileLink')
     };
 
-    const trimmedPath = location.pathname.replace(/\/+$/, '') || '/';
-    const lastSegment = trimmedPath.split('/').pop() || '';
-    const videoId = decodeURIComponent(lastSegment.replace(/\.html$/i, ''));
-    const pageDir = new URL(trimmedPath.replace(/[^/]*$/, ''), location.origin);
-    const infoUrl = new URL(`${encodeURIComponent(videoId)}/info.json`, pageDir);
+    const pageDir = new URL('./', location.href);
+    const hashParams = new URLSearchParams(location.hash.slice(1));
+    const videoId = (hashParams.get('video') || '').trim();
+    const infoUrl = videoId
+        ? new URL(`${encodeURIComponent(videoId)}/info.json`, pageDir)
+        : null;
 
     const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
     const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
@@ -400,6 +401,12 @@
     async function boot() {
         renderSpeedMenu();
 
+        if (!videoId) {
+            els.videoTitle.textContent = '未指定视频';
+            showPlayerError('缺少视频编号', '请在地址末尾加上 #video=1 这样的片段。');
+            return;
+        }
+
         try {
             const response = await fetch(infoUrl, { cache: 'no-store' });
 
@@ -629,6 +636,11 @@
             event.preventDefault();
             wakeControls();
         }
+    });
+
+    window.addEventListener('hashchange', () => {
+        const nextId = (new URLSearchParams(location.hash.slice(1)).get('video') || '').trim();
+        if (nextId !== videoId) location.reload();
     });
 
     boot();
