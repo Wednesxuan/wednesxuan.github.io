@@ -241,7 +241,7 @@
         if (role === 'direct' && !state.usingMirror && quality.mirrorSrc) {
             return {
                 kind: 'mirror',
-                message: `${currentName} 5 秒内没有加载出视频时长`,
+                message: `${currentName} 5 秒内没有成功开始播放`,
                 buttonText: '切换到 gh-proxy 镜像'
             };
         }
@@ -253,7 +253,7 @@
                 return {
                     kind: 'source',
                     sourceIndex: index,
-                    message: `${currentName} 5 秒内没有加载出视频时长`,
+                    message: `${currentName} 5 秒内没有成功开始播放`,
                     buttonText: `切换到 ${getSourceLabel(state.sources[index].source)}`
                 };
             }
@@ -289,14 +289,12 @@
         state.fallbackTimer = window.setTimeout(() => {
             state.fallbackTimer = 0;
             if (!state.started) return;
-            const duration = els.video.duration;
-            if (Number.isFinite(duration) && duration > 0) return;
 
             const quality = state.qualities[state.activeQuality];
             const sourceText = quality
                 ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
                 : '';
-            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有加载出视频时长。${sourceText}`, '106');
+            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有成功开始播放。${sourceText}`, '106');
         }, 5000);
     }
 
@@ -1435,18 +1433,10 @@
         els.seek.disabled = false;
         els.video.playbackRate = state.rate;
         updateTimeUI();
-        clearSourceWatchdog();
     });
 
     els.video.addEventListener('timeupdate', updateTimeUI);
-    els.video.addEventListener('durationchange', () => {
-        updateTimeUI();
-        if (Number.isFinite(els.video.duration) && els.video.duration > 0) {
-            window.clearTimeout(state.fallbackTimer);
-            state.fallbackTimer = 0;
-            hideSourceFallbackPrompt();
-        }
-    });
+    els.video.addEventListener('durationchange', updateTimeUI);
     els.video.addEventListener('progress', updateBufferedUI);
     els.video.addEventListener('volumechange', updateVolumeUI);
 
@@ -1476,6 +1466,7 @@
 
     els.video.addEventListener('playing', () => {
         hideLoading();
+        clearSourceWatchdog();
     });
 
     els.video.addEventListener('canplay', () => {
