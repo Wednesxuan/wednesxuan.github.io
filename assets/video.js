@@ -959,7 +959,7 @@
         state.bufferedRatio = total > 0 ? Math.min(1, getBufferedEnd() / total) : 0;
 
         const buffered = Math.max(progress, state.bufferedRatio);
-        setSeekStyleProperty('--buffered', `${(buffered * 100).toFixed(2)}%`);
+        setSeekStyleProperty('--buffered', buffered.toFixed(5));
     }
 
     function updateTimeUI() {
@@ -979,7 +979,7 @@
         if (total > 0) {
             const ratio = Math.min(1, Math.max(0, current / total));
             els.seek.value = String(Math.round(ratio * SEEK_MAX));
-            setSeekStyleProperty('--progress', `${(ratio * 100).toFixed(3)}%`);
+            setSeekStyleProperty('--progress', ratio.toFixed(5));
         }
 
         els.seek.setAttribute('aria-valuetext', `${formatTime(current)} / ${formatTime(total)}`);
@@ -997,7 +997,7 @@
             if (total > 0) {
                 const ratio = Math.min(1, Math.max(0, current / total));
                 els.seek.value = String(Math.round(ratio * SEEK_MAX));
-                setSeekStyleProperty('--progress', `${(ratio * 100).toFixed(3)}%`);
+                setSeekStyleProperty('--progress', ratio.toFixed(5));
             }
         }
 
@@ -1265,8 +1265,8 @@
         els.playToggle.setAttribute('aria-label', '播放');
         els.seek.disabled = true;
         els.seek.value = '0';
-        setSeekStyleProperty('--progress', '0%');
-        setSeekStyleProperty('--buffered', '0%');
+        setSeekStyleProperty('--progress', '0');
+        setSeekStyleProperty('--buffered', '0');
         updateTimeUI();
         wakeControls();
     }
@@ -1614,7 +1614,7 @@
         state.seeking = true;
         const ratio = Number(els.seek.value) / SEEK_MAX;
         state.pendingSeek = ratio * total;
-        setSeekStyleProperty('--progress', `${(ratio * 100).toFixed(3)}%`);
+        setSeekStyleProperty('--progress', ratio.toFixed(5));
         els.currentTime.textContent = formatTime(ratio * total);
         els.seek.setAttribute('aria-valuetext', `${formatTime(ratio * total)} / ${formatTime(total)}`);
         updateBufferedUI();
