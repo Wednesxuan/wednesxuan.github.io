@@ -297,11 +297,45 @@
         return { bytes, total: Number(match[1]) };
     }
 
+    function findMoovInFullFile(bytes) {
+        const topBoxes = readChildBoxes(bytes, 0, bytes.length);
+        const moov = topBoxes.find(box => box.type === 'moov');
+        return moov ? bytes.subarray(moov.dataStart, moov.end) : null;
+    }
+
     async function readMp4Moov(url) {
-        const first = await fetchByteRange(url, 0, 15);
-        const total = first.total;
+        const response = await fetch(url, {
+            headers: { Range: 'bytes=0-15' },
+            cache: 'no-store'
+        });
+
+        if (response.status === 200) {
+            /*
+             * 有些托管会忽略 Range（Cloudflare Pages 对 MP4 返回 200 整文件）。
+             * 此时直接解析已经拿到的完整 MP4。
+             */
+            const declared = Number(response.headers.get('content-length') || 0);
+            if (declared > 256 * 1024 * 1024) throw new Error('文件过大，无法读取完整元数据');
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            const moov = findMoovInFullFile(bytes);
+            if (!moov) throw new Error('未找到 moov 元数据');
+            return moov;
+        }
+
+        if (response.status !== 206) {
+            throw new Error(`Range 请求返回 HTTP ${response.status}`);
+        }
+
+        const range = response.headers.get('Content-Range') || '';
+        const match = /\/(\d+)\s*$/.exec(range);
+        if (!match) throw new Error('服务器没有返回文件大小');
+
+        const firstBytes = new Uint8Array(await response.arrayBuffer());
+        if (!firstBytes.length) throw new Error('读取到的数据为空');
+
+        const total = Number(match[1]);
         let offset = 0;
-        let header = first.bytes;
+        let header = firstBytes;
 
         for (let step = 0; step < 100 && offset + 8 <= total; step += 1) {
             if (header.length < 8) throw new Error('MP4 盒子头不完整');
