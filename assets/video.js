@@ -21,6 +21,7 @@
         qualityToggle: $('qualityToggle'),
         qualityLabel: $('qualityLabel'),
         qualityMenu: $('qualityMenu'),
+        sourceOptions: $('sourceOptions'),
         settingsToggle: $('settingsToggle'),
         settingsMenu: $('settingsMenu'),
         autoplayToggle: $('autoplayToggle'),
@@ -45,6 +46,7 @@
         statsPanel: $('statsPanel'),
         statsClose: $('statsClose'),
         statId: $('statId'),
+        statSource: $('statSource'),
         statPath: $('statPath'),
         statResolution: $('statResolution'),
         statVideoBitrate: $('statVideoBitrate'),
@@ -101,7 +103,9 @@
     const state = {
         info: null,
         qualities: [],
+        sources: [],
         activeQuality: 0,
+        activeSource: 0,
         rate: 1,
         ready: false,
         started: false,
@@ -116,6 +120,7 @@
     };
 
     const bitrateCache = new Map();
+    const resolvedVideoUrls = new Map();
 
     function escapeHTML(value) {
         return String(value).replace(/[&<>"']/g, character => ({
@@ -146,12 +151,13 @@
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return '';
 
-        return new Intl.DateTimeFormat('zh-CN', {
+        return new Intl.DateTimeFormat('sv-SE', {
             year: 'numeric',
-            month: 'long',
-            day: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
             hour: '2-digit',
             minute: '2-digit',
+            second: '2-digit',
             hour12: false,
             timeZone: 'Asia/Shanghai'
         }).format(date);
@@ -167,18 +173,60 @@
         }
     }
 
+    function getSourceDisplayName(source) {
+        const name = typeof source === 'string' ? source.trim() : '';
+        if (!name) return '';
+
+        switch (name.toLowerCase()) {
+            case 'bilibili':
+                return 'bilibili';
+            case 'douyin':
+                return 'Douyin';
+            case 'github':
+                return 'GitHub';
+            default:
+                return name;
+        }
+    }
+
     function getSourceLabel(source) {
-        if (source === 0 || source === '0') return 'GitHub 直传';
-        if (typeof source === 'string' && source.trim()) return source.trim();
+        if (source === 0 || source === '0') return 'GitHub';
+        if (typeof source === 'string' && source.trim()) return getSourceDisplayName(source);
         return '未知来源';
     }
 
-    function formatBitrate(value) {
+    function getSourceBadge(source) {
+        if (source === 0 || source === '0') return 'GitHub';
+        if (typeof source === 'string' && source.trim()) return `${getSourceDisplayName(source)}[外链]`;
+        return '未知来源';
+    }
+
+    function formatBitrate(value, codec) {
         const bitsPerSecond = Number(value);
 
         if (!Number.isFinite(bitsPerSecond) || bitsPerSecond <= 0) return '—';
-        return `${Math.round(bitsPerSecond / 1000)} kbps`;
+        const rate = `${Math.round(bitsPerSecond / 1000)}kbps`;
+        return codec ? `${rate}[${codec}]` : rate;
     }
+
+    const VIDEO_CODEC_NAMES = {
+        avc1: 'AVC',
+        avc3: 'AVC',
+        hvc1: 'HEVC',
+        hev1: 'HEVC',
+        vp09: 'VP9',
+        av01: 'AV1',
+        mp4v: 'MPEG-4'
+    };
+
+    const AUDIO_CODEC_NAMES = {
+        mp4a: 'AAC',
+        opus: 'Opus',
+        'ac-3': 'AC-3',
+        'ec-3': 'E-AC-3',
+        flac: 'FLAC',
+        alac: 'ALAC'
+    };
 
     function readAscii(bytes, start, length) {
         let text = '';
@@ -223,6 +271,9 @@
         let videoBitrate = null;
         let audioBitrate = null;
         let audioTrackFound = false;
+        let videoCodec = null;
+        let audioCodec = null;
+        let fps = null;
 
         for (const trak of moovChildren.filter(box => box.type === 'trak')) {
             const mdia = childBox(bytes, trak, 'mdia');
@@ -230,6 +281,7 @@
             const hdlr = childBox(bytes, mdia, 'hdlr');
             const stbl = childBox(bytes, childBox(bytes, mdia, 'minf'), 'stbl');
             const stsz = childBox(bytes, stbl, 'stsz');
+            const stsd = childBox(bytes, stbl, 'stsd');
 
             if (!mdhd || !hdlr || !stsz) continue;
 
@@ -277,15 +329,36 @@
             const bitrate = totalBytes * 8 / (duration / timescale);
             if (!Number.isFinite(bitrate)) continue;
 
-            if (handler === 'vide' && videoBitrate === null) videoBitrate = bitrate;
+            let codec = null;
+            if (stsd && stsd.dataStart + 16 <= stsd.end) {
+                const codecType = readAscii(bytes, stsd.dataStart + 12, 4);
+                const codecNames = handler === 'vide' ? VIDEO_CODEC_NAMES : AUDIO_CODEC_NAMES;
+                codec = codecNames[codecType] || codecType.trim().toUpperCase() || null;
+            }
+
+            if (handler === 'vide' && videoBitrate === null) {
+                videoBitrate = bitrate;
+                videoCodec = codec;
+                fps = sampleCount / (duration / timescale);
+            }
+
             if (handler === 'soun') {
                 audioTrackFound = true;
-                if (audioBitrate === null) audioBitrate = bitrate;
+                if (audioBitrate === null) {
+                    audioBitrate = bitrate;
+                    audioCodec = codec;
+                }
             }
         }
 
         if (videoBitrate === null) throw new Error('未找到可用的 MP4 视频轨道');
-        return { videoBitrate, audioBitrate: audioTrackFound ? audioBitrate : null };
+        return {
+            videoBitrate,
+            audioBitrate: audioTrackFound ? audioBitrate : null,
+            videoCodec,
+            audioCodec: audioTrackFound ? audioCodec : null,
+            fps
+        };
     }
 
     async function fetchByteRange(url, start, end) {
@@ -319,6 +392,7 @@
             headers: { Range: 'bytes=0-15' },
             cache: 'no-store'
         });
+        rememberResolvedVideoUrl(response, url);
 
         if (response.status === 200) {
             /*
@@ -386,6 +460,22 @@
         return parseMp4Bitrates(moov);
     }
 
+    function rememberResolvedVideoUrl(response, requestUrl) {
+        const header = response.headers.get('X-Video-Url');
+        if (!header) return;
+
+        let resolved;
+        try {
+            resolved = decodeURIComponent(header);
+        } catch {
+            return;
+        }
+
+        if (resolvedVideoUrls.get(requestUrl) === resolved) return;
+        resolvedVideoUrls.set(requestUrl, resolved);
+        updateStats();
+    }
+
     function resolveQualities(info) {
         const list = [];
 
@@ -401,6 +491,8 @@
                 list.push({
                     label,
                     src,
+                    source: item.source,
+                    codec: item.codec,
                     videoBitrate: item.videoBitrate,
                     audioBitrate: item.audioBitrate
                 });
@@ -412,10 +504,51 @@
                 ? info.video
                 : (info.url || info.video);
             const src = resolveUrl(raw);
-            if (src) list.push({ label: '原画', src });
+            if (src) list.push({ label: '原画', src, source: info.source });
         }
 
         return list;
+    }
+
+    function getSourceLink(info, name) {
+        const links = info?.sourceLinks;
+        if (!links || typeof links !== 'object' || Array.isArray(links)) return '';
+        const key = Object.keys(links).find(entry => entry.toLowerCase() === name.toLowerCase());
+        const raw = key ? links[key] : '';
+        return typeof raw === 'string' ? resolveUrl(raw) : '';
+    }
+
+    function renderSourceNames(info) {
+        const parts = typeof info.source === 'string'
+            ? info.source.split('/').map(part => part.trim()).filter(Boolean)
+            : [];
+        const links = info?.sourceLinks && typeof info.sourceLinks === 'object' && !Array.isArray(info.sourceLinks)
+            ? info.sourceLinks
+            : {};
+        const names = parts.length ? parts : Object.keys(links);
+
+        els.sourceText.replaceChildren();
+        names.forEach((name, index) => {
+            if (index > 0) els.sourceText.append(document.createTextNode(' / '));
+
+            const displayName = getSourceDisplayName(name) || name;
+            const link = getSourceLink(info, name);
+            if (!link) {
+                els.sourceText.append(document.createTextNode(displayName));
+                return;
+            }
+
+            const anchor = document.createElement('a');
+            anchor.className = 'meta-source-link';
+            anchor.href = link;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.title = `打开 ${displayName} 原视频页`;
+            anchor.textContent = displayName;
+            els.sourceText.append(anchor);
+        });
+
+        if (!names.length) els.sourceText.textContent = '未知来源';
     }
 
     function renderInfo(info) {
@@ -438,8 +571,7 @@
             els.editedChip.hidden = false;
         }
 
-        const source = getSourceLabel(info.source);
-        els.sourceText.textContent = source;
+        renderSourceNames(info);
         els.sourceChip.hidden = false;
         els.metaChips.hidden = false;
 
@@ -460,14 +592,144 @@
         els.speedMenu.innerHTML = `<p class="menu-title">播放速度</p>${rows}`;
     }
 
+    function getActiveQualityIndices() {
+        const group = state.sources[state.activeSource];
+        return group ? group.indices : state.qualities.map((_, index) => index);
+    }
+
     function renderQualityMenu() {
-        const rows = state.qualities.map((item, index) => `
-            <button class="menu-item" type="button" role="menuitemradio" data-quality="${index}" aria-checked="${index === state.activeQuality}">
-                <span>${escapeHTML(item.label)}</span>${CHECK_SVG}
-            </button>
-        `).join('');
+        const rows = getActiveQualityIndices().map(index => {
+            const item = state.qualities[index];
+            return `
+                <button class="menu-item" type="button" role="menuitemradio" data-quality="${index}" aria-checked="${index === state.activeQuality}">
+                    <span>${escapeHTML(item.label)}</span>${CHECK_SVG}
+                </button>
+            `;
+        }).join('');
 
         els.qualityMenu.innerHTML = `<p class="menu-title">清晰度</p>${rows}`;
+    }
+
+    function renderSourceMenu() {
+        if (state.sources.length <= 1) {
+            els.sourceOptions.hidden = true;
+            els.sourceOptions.innerHTML = '';
+            return;
+        }
+
+        const rows = state.sources.map((group, index) => {
+            const direct = group.source === 0 || group.source === '0';
+            const name = escapeHTML(getSourceLabel(group.source));
+            const kind = direct ? '' : '<span class="source-kind">外链</span>';
+
+            return `
+                <button class="source-option" type="button" role="menuitemradio" data-source-index="${index}" aria-checked="${index === state.activeSource}">
+                    <span class="source-name">${name}${kind}</span>
+                    <span class="source-radio" aria-hidden="true"></span>
+                </button>
+            `;
+        }).join('');
+
+        els.sourceOptions.hidden = false;
+        els.sourceOptions.innerHTML = `<p class="menu-title">视频来源</p><div class="source-list">${rows}</div>`;
+    }
+
+    function groupQualitiesBySource(qualities, info) {
+        const groups = [];
+
+        qualities.forEach((item, index) => {
+            const source = item.source ?? info?.source;
+            const key = source === undefined || source === null ? '' : String(source);
+            let group = groups.find(entry => entry.key === key);
+
+            if (!group) {
+                group = { key, source, label: getSourceBadge(source), indices: [] };
+                groups.push(group);
+            }
+
+            group.indices.push(index);
+        });
+
+        return groups.map(({ key, ...group }) => group);
+    }
+
+    function getQualitySourceKey(quality, info = state.info) {
+        const source = quality?.source ?? info?.source;
+        return source === undefined || source === null ? '' : String(source);
+    }
+
+    function applyDiscoveredQualities(sourceKey, rawItems) {
+        const key = String(sourceKey);
+        const activeSourceKey = state.sources[state.activeSource]
+            ? String(state.sources[state.activeSource].source)
+            : '';
+
+        // 当前播放的来源不替换，避免正在播放时视频地址突然改变。
+        if (state.started && activeSourceKey === key) return;
+
+        const items = rawItems.map((item, index) => {
+            const src = resolveUrl(item?.url ?? item?.src ?? item?.video);
+            if (!src) return null;
+            const label = typeof item.label === 'string' && item.label.trim()
+                ? item.label.trim()
+                : `清晰度 ${index + 1}`;
+            return {
+                ...item,
+                label,
+                src,
+                source: item.source ?? sourceKey
+            };
+        }).filter(Boolean);
+
+        if (!items.length) return;
+
+        const oldQualities = state.qualities;
+        const oldActive = oldQualities[state.activeQuality];
+        const previousSourceOrder = state.sources.map(group => String(group.source));
+        const rest = oldQualities.filter(quality => getQualitySourceKey(quality) !== key);
+
+        state.qualities = rest.concat(items);
+        state.sources = groupQualitiesBySource(state.qualities, state.info);
+        const order = new Map(previousSourceOrder.map((source, index) => [source, index]));
+        state.sources.sort((a, b) => (order.get(String(a.source)) ?? Number.MAX_SAFE_INTEGER) - (order.get(String(b.source)) ?? Number.MAX_SAFE_INTEGER));
+
+        let activeSource = state.sources.findIndex(group => String(group.source) === activeSourceKey);
+        if (activeSource < 0) activeSource = 0;
+        state.activeSource = activeSource;
+
+        let activeQuality = oldActive
+            ? state.qualities.findIndex(quality => quality.src === oldActive.src && quality.label === oldActive.label)
+            : -1;
+        if (activeQuality < 0) activeQuality = state.sources[activeSource]?.indices[0] ?? 0;
+        state.activeQuality = activeQuality;
+
+        renderSourceMenu();
+        renderQualityMenu();
+        els.qualityLabel.textContent = state.qualities[state.activeQuality]?.label || '';
+    }
+
+    async function refreshDiscoveredQualities(info) {
+        const discovery = info && typeof info.qualityDiscovery === 'object' && info.qualityDiscovery;
+        if (!discovery) return;
+
+        const entries = Object.entries(discovery).filter(([, endpoint]) => typeof endpoint === 'string' && endpoint.trim());
+        if (!entries.length) return;
+
+        const results = await Promise.all(entries.map(async ([sourceKey, endpoint]) => {
+            try {
+                const response = await fetch(resolveUrl(endpoint), { cache: 'no-store' });
+                if (!response.ok) return null;
+                const payload = await response.json();
+                if (!Array.isArray(payload?.qualities) || !payload.qualities.length) return null;
+                return { sourceKey, qualities: payload.qualities };
+            } catch {
+                return null;
+            }
+        }));
+
+        for (const result of results) {
+            if (result) applyDiscoveredQualities(result.sourceKey, result.qualities);
+        }
     }
 
     function syncAutoplayToggle() {
@@ -567,21 +829,34 @@
         const activeQuality = state.qualities[state.activeQuality] || {};
 
         els.statId.textContent = videoId || '—';
+        const sourceLabel = activeQuality.source ?? state.info?.source;
+        els.statSource.textContent = sourceLabel == null || sourceLabel === '' ? '—' : getSourceBadge(sourceLabel);
+
+        let shownSource = '—';
+        const requestSource = activeQuality.src || video.currentSrc || video.src;
+        const resolvedSource = activeQuality.src ? resolvedVideoUrls.get(activeQuality.src) : '';
 
         try {
-            const source = video.currentSrc || video.src || activeQuality.src;
-            els.statPath.textContent = source ? new URL(source).pathname : '—';
-        } catch {
-            els.statPath.textContent = '—';
-        }
+            const target = resolvedSource || requestSource;
+            if (target) {
+                const parsed = new URL(target);
+                shownSource = parsed.hostname || '—';
+            }
+        } catch { /* 保留默认值 */ }
 
-        els.statResolution.textContent = video.videoWidth > 0
-            ? `${video.videoWidth} × ${video.videoHeight}`
-            : '未知';
+        els.statPath.textContent = shownSource;
 
         const detected = bitrateCache.get(activeQuality.src);
         const videoBitrate = detected?.videoBitrate ?? activeQuality.videoBitrate ?? state.info?.videoBitrate;
         const audioBitrate = detected?.audioBitrate ?? activeQuality.audioBitrate ?? state.info?.audioBitrate;
+        const fpsValue = Number(detected?.fps);
+        const shownFps = Number.isFinite(fpsValue) && fpsValue > 0
+            ? fpsValue.toFixed(3).replace(/\.?0+$/, '')
+            : '';
+
+        els.statResolution.textContent = video.videoWidth > 0
+            ? `${video.videoWidth} x ${video.videoHeight}${shownFps ? `@${shownFps}` : ''}`
+            : '未知';
 
         if (detected?.status === 'loading' && videoBitrate == null) {
             els.statVideoBitrate.textContent = '正在检测…';
@@ -590,7 +865,7 @@
             els.statVideoBitrate.textContent = '无法检测';
             els.statAudioBitrate.textContent = '无法检测';
         } else {
-            els.statVideoBitrate.textContent = formatBitrate(videoBitrate);
+            els.statVideoBitrate.textContent = formatBitrate(videoBitrate, detected?.videoCodec);
             els.statAudioBitrate.textContent = detected?.status === 'ready' && detected.audioBitrate === null
                 ? '无音频'
                 : formatBitrate(audioBitrate);
@@ -631,6 +906,9 @@
             entry.status = 'ready';
             entry.videoBitrate = result.videoBitrate;
             entry.audioBitrate = result.audioBitrate;
+            entry.videoCodec = result.videoCodec;
+            entry.audioCodec = result.audioCodec;
+            entry.fps = result.fps;
 
             if (state.qualities[state.activeQuality]?.src === quality.src) updateStats();
         }).catch(error => {
@@ -851,6 +1129,18 @@
         els.fullscreenToggle.setAttribute('aria-label', active ? '退出全屏' : '进入全屏');
     }
 
+    function switchSource(index) {
+        const group = state.sources[index];
+        if (!group) return;
+
+        closeMenus();
+        if (index === state.activeSource) return;
+
+        state.activeSource = index;
+        renderSourceMenu();
+        switchQuality(group.indices[0]);
+    }
+
     function switchQuality(index) {
         const next = state.qualities[index];
         if (!next) return;
@@ -890,13 +1180,16 @@
         if (cover) els.video.poster = cover;
 
         state.qualities = resolveQualities(info);
+        state.sources = groupQualitiesBySource(state.qualities, info);
 
         if (!state.qualities.length) {
             showPlayerError('没有可用的视频地址', 'info.json 中缺少 video 或 url 字段。');
             return;
         }
 
+        state.activeSource = 0;
         state.activeQuality = 0;
+        renderSourceMenu();
         els.qualityLabel.textContent = state.qualities[0].label;
         renderQualityMenu();
 
@@ -906,6 +1199,7 @@
         hideLoading();
         updateTimeUI();
 
+        refreshDiscoveredQualities(info);
         if (state.autoplay) startPlayback();
     }
 
@@ -1117,6 +1411,14 @@
         if (!button) return;
 
         switchQuality(Number(button.dataset.quality));
+        wakeControls();
+    });
+
+    els.sourceOptions.addEventListener('click', event => {
+        const button = event.target.closest('button[data-source-index]');
+        if (!button) return;
+
+        switchSource(Number(button.dataset.sourceIndex));
         wakeControls();
     });
 
