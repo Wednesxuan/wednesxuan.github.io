@@ -50,7 +50,14 @@
             </button>
 
             <div class="player-controls" id="playerControls">
-                <input class="seek" id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="播放进度" disabled>
+                <div class="seek-wrap">
+                    <input class="seek" id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="播放进度" disabled>
+                    <div class="seek-visual" aria-hidden="true">
+                        <div class="seek-buffer"></div>
+                        <div class="seek-fill"></div>
+                        <div class="seek-knob"></div>
+                    </div>
+                </div>
 
                 <div class="controls-row">
                     <button class="icon-button play-toggle" id="playToggle" type="button" aria-label="播放">
