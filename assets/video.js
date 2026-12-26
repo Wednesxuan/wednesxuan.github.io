@@ -1249,7 +1249,7 @@
             state.started = true;
             els.player.dataset.started = 'true';
             showLoading('正在加载视频…');
-            video.preload = 'auto';
+            video.preload = 'metadata';
             video.src = quality.src;
             video.load();
             armSourceWatchdog();
