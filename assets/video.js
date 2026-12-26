@@ -53,9 +53,21 @@
         statState: $('statState')
     };
 
-    const pageDir = new URL('./', location.href);
     const hashParams = new URLSearchParams(location.hash.slice(1));
-    const videoId = (hashParams.get('video') || '').trim();
+    const hashVideoId = (hashParams.get('video') || '').trim();
+    const pathParts = location.pathname.split('/').filter(Boolean);
+    const lastPathPart = decodeURIComponent(pathParts[pathParts.length - 1] || '');
+    const pathMatch = lastPathPart.match(/^(\d+)(?:\.html)?$/);
+    const pathVideoId = pathMatch ? pathMatch[1] : '';
+    const videoId = (hashVideoId || pathVideoId).trim();
+
+    const pageDir = new URL('./', location.href);
+    if (pathVideoId && !hashVideoId) {
+        const parts = location.pathname.replace(/\/+$/, '').split('/');
+        parts.pop();
+        pageDir.pathname = `${parts.join('/')}/`;
+    }
+
     const infoUrl = videoId
         ? new URL(`${encodeURIComponent(videoId)}/info.json`, pageDir)
         : null;
@@ -503,7 +515,7 @@
 
         if (!videoId) {
             els.videoTitle.textContent = '未指定视频';
-            showPlayerError('缺少视频编号', '请在地址末尾加上 #video=1 这样的片段。');
+            showPlayerError('缺少视频编号', '请访问 /video/1，或在地址末尾加上 #video=1。');
             return;
         }
 
