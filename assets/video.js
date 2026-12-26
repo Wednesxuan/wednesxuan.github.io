@@ -591,6 +591,8 @@
 
         if (resolvedVideoUrls.get(requestUrl) === resolved) return;
         resolvedVideoUrls.set(requestUrl, resolved);
+        const owner = state.qualities.find(item => item.probeSrc === requestUrl && item.src === item.directSrc);
+        if (owner) resolvedVideoUrls.set(owner.src, resolved);
         updateStats();
     }
 
@@ -1022,7 +1024,7 @@
 
         const entry = { status: 'loading', videoBitrate: null, audioBitrate: null };
         bitrateCache.set(quality.src, entry);
-        const probeSrc = quality.mirrorSrc || quality.src;
+        const probeSrc = quality.probeSrc || quality.mirrorSrc || quality.src;
 
         detectMp4Bitrates(probeSrc).then(result => {
             entry.status = 'ready';
@@ -1373,6 +1375,12 @@
             quality.directSrc = quality.src;
             if (quality.src.startsWith('https://github.com/')) {
                 quality.mirrorSrc = `https://gh-proxy.com/${quality.src}`;
+                const releaseMatch = quality.src.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/([^/]+)\/([^/?#]+)/);
+                if (releaseMatch) {
+                    const tag = decodeURIComponent(releaseMatch[1]);
+                    const asset = decodeURIComponent(releaseMatch[2]);
+                    quality.probeSrc = `/api/github-release?tag=${encodeURIComponent(tag)}&asset=${encodeURIComponent(asset)}`;
+                }
             }
         }
         state.sources = groupQualitiesBySource(state.qualities, info);
