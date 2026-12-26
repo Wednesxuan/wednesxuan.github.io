@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -25,6 +25,16 @@
 
 <main class="page-shell">
     <article class="watch-page" aria-label="视频详情">
+
+        <header class="video-header">
+            <h1 class="video-title" id="videoTitle">正在读取视频信息…</h1>
+
+            <div class="meta-line" id="metaChips" hidden>
+                <span class="meta-item" id="publishedChip" hidden><strong>发布于</strong><span id="publishedText"></span></span>
+                <span class="meta-item" id="editedChip" hidden><strong>编辑于</strong><span id="editedText"></span></span>
+                <span class="meta-item" id="sourceChip" hidden><strong>来源</strong><span id="sourceText"></span></span>
+            </div>
+        </header>
         <div class="player" id="player" data-ready="false" data-started="false" data-playing="false" data-loading="false" tabindex="0" aria-label="视频播放器">
             <video id="video" playsinline preload="none" referrerpolicy="no-referrer"></video>
 
@@ -65,15 +75,13 @@
                     <div class="menu-anchor">
                         <button class="text-control" id="speedToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="speedMenu">
                             <span id="speedLabel">1×</span>
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                         </button>
                         <div class="player-menu" id="speedMenu" role="menu" aria-label="播放速度" hidden></div>
                     </div>
 
                     <div class="menu-anchor">
-                        <button class="text-control" id="qualityToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="qualityMenu">
+                        <button class="text-control" id="qualityToggle" type="button" aria-label="视频清晰度" aria-haspopup="menu" aria-expanded="false" aria-controls="qualityMenu">
                             <span id="qualityLabel">原画</span>
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                         </button>
                         <div class="player-menu" id="qualityMenu" role="menu" aria-label="视频清晰度" hidden></div>
                     </div>
@@ -82,16 +90,19 @@
                         <button class="icon-button" id="settingsToggle" type="button" aria-label="播放器设置" title="播放器设置" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsMenu">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
                         </button>
-                        <div class="player-menu" id="settingsMenu" role="menu" aria-label="播放器设置" hidden>
+                        <div class="player-menu settings-menu" id="settingsMenu" role="menu" aria-label="播放器设置" hidden>
                             <p class="menu-title">播放器设置</p>
-                            <button class="menu-item" id="autoplayToggle" type="button" role="menuitemcheckbox" aria-checked="false">
-                                <span>自动播放</span>
-                                <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-                            </button>
-                            <button class="menu-item" id="loopToggle" type="button" role="menuitemcheckbox" aria-checked="false">
-                                <span>循环播放</span>
-                                <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-                            </button>
+                            <div id="sourceOptions" role="group" aria-label="视频来源" hidden></div>
+                            <div class="setting-group">
+                                <button class="setting-row" id="autoplayToggle" type="button" role="menuitemcheckbox" aria-checked="false">
+                                    <span>自动播放</span>
+                                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                                </button>
+                                <button class="setting-row" id="loopToggle" type="button" role="menuitemcheckbox" aria-checked="false">
+                                    <span>循环播放</span>
+                                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -121,7 +132,8 @@
                 </div>
                 <dl class="stats-grid">
                     <div class="stats-row"><dt>视频编号</dt><dd id="statId">—</dd></div>
-                    <div class="stats-row"><dt>视频地址</dt><dd id="statPath">—</dd></div>
+                    <div class="stats-row"><dt>视频源</dt><dd id="statSource">—</dd></div>
+                    <div class="stats-row"><dt>视频域名</dt><dd id="statPath">—</dd></div>
                     <div class="stats-row"><dt>分辨率</dt><dd id="statResolution">—</dd></div>
                     <div class="stats-row"><dt>视频码率</dt><dd id="statVideoBitrate">—</dd></div>
                     <div class="stats-row"><dt>音频码率</dt><dd id="statAudioBitrate">—</dd></div>
@@ -146,15 +158,7 @@
             </p>
         </div>
 
-        <header class="video-header">
-            <h1 class="video-title" id="videoTitle">正在读取视频信息…</h1>
 
-            <div class="meta-line" id="metaChips" hidden>
-                <span class="meta-item" id="publishedChip" hidden><strong>发布于</strong><span id="publishedText"></span></span>
-                <span class="meta-item" id="editedChip" hidden><strong>编辑于</strong><span id="editedText"></span></span>
-                <span class="meta-item" id="sourceChip" hidden><strong>来源</strong><span id="sourceText"></span></span>
-            </div>
-        </header>
 
         <hr class="info-rule">
 
