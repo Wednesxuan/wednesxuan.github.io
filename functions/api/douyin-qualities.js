@@ -1,6 +1,13 @@
 import { getDouyinQualityList } from './_douyin.js';
+import { corsPreflight, withApiCors } from './_cors.js';
 
 export async function onRequest(context) {
+    const preflight = corsPreflight(context.request);
+    if (preflight) return preflight;
+    return withApiCors(await handleRequest(context));
+}
+
+async function handleRequest(context) {
     const { request } = context;
     if (request.method !== 'GET') {
         return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET' } });

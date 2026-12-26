@@ -82,6 +82,7 @@
     const infoUrl = videoId
         ? new URL(`${encodeURIComponent(videoId)}/info.json`, pageDir)
         : null;
+    const API_ORIGIN = location.hostname.endsWith('.github.io') ? 'https://wednesxuan.pages.dev' : '';
 
     const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
     const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
@@ -174,7 +175,11 @@
         if (typeof value !== 'string' || !value.trim()) return '';
 
         try {
-            return new URL(value.trim(), infoUrl).href;
+            const url = new URL(value.trim(), infoUrl);
+            if (API_ORIGIN && url.origin === location.origin && url.pathname.startsWith('/api/')) {
+                return new URL(url.pathname + url.search, API_ORIGIN).href;
+            }
+            return url.href;
         } catch {
             return '';
         }
@@ -1379,7 +1384,7 @@
                 if (releaseMatch) {
                     const tag = decodeURIComponent(releaseMatch[1]);
                     const asset = decodeURIComponent(releaseMatch[2]);
-                    quality.probeSrc = `/api/github-release?tag=${encodeURIComponent(tag)}&asset=${encodeURIComponent(asset)}`;
+                    quality.probeSrc = resolveUrl(`/api/github-release?tag=${encodeURIComponent(tag)}&asset=${encodeURIComponent(asset)}`);
                 }
             }
         }

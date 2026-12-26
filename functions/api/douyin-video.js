@@ -1,4 +1,5 @@
 import { USER_AGENT, getDouyinDetail, findDouyinGear, resolveDouyinOriginal } from './_douyin.js';
+import { corsPreflight, withApiCors } from './_cors.js';
 
 const ALLOWED_RATIOS = new Set(['default', '720p', '1080p']);
 const FALLBACK_LINES = [2, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12];
@@ -90,6 +91,12 @@ async function handleGearRequest(awemeId, gear, request) {
 }
 
 export async function onRequest(context) {
+    const preflight = corsPreflight(context.request);
+    if (preflight) return preflight;
+    return withApiCors(await handleRequest(context));
+}
+
+async function handleRequest(context) {
     const { request } = context;
     if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });

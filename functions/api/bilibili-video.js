@@ -1,3 +1,5 @@
+import { corsPreflight, withApiCors } from './_cors.js';
+
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const ALLOWED_VIDEOS = {
     BV1AEWszDE8i: '33178061834'
@@ -110,6 +112,12 @@ async function fetchUpstream(url, request) {
 }
 
 export async function onRequest(context) {
+    const preflight = corsPreflight(context.request);
+    if (preflight) return preflight;
+    return withApiCors(await handleRequest(context));
+}
+
+async function handleRequest(context) {
     const { request } = context;
     if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
