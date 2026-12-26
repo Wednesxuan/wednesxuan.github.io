@@ -24,6 +24,7 @@
         settingsToggle: $('settingsToggle'),
         settingsMenu: $('settingsMenu'),
         autoplayToggle: $('autoplayToggle'),
+        loopToggle: $('loopToggle'),
         fullscreenToggle: $('fullscreenToggle'),
         playerMessage: $('playerMessage'),
         playerMessageTitle: $('playerMessageTitle'),
@@ -79,10 +80,19 @@
     const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
     const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
     const AUTOPLAY_STORAGE_KEY = 'wednesxuan-video-autoplay';
+    const LOOP_STORAGE_KEY = 'wednesxuan-video-loop';
 
     function readAutoplayPreference() {
         try {
             return localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1';
+        } catch {
+            return false;
+        }
+    }
+
+    function readLoopPreference() {
+        try {
+            return localStorage.getItem(LOOP_STORAGE_KEY) === '1';
         } catch {
             return false;
         }
@@ -97,6 +107,7 @@
         started: false,
         loading: false,
         autoplay: readAutoplayPreference(),
+        loop: readLoopPreference(),
         seeking: false,
         pendingSeek: null,
         bufferedRatio: 0,
@@ -475,6 +486,23 @@
         syncAutoplayToggle();
     }
 
+    function syncLoopToggle() {
+        els.loopToggle.setAttribute('aria-checked', String(state.loop));
+    }
+
+    function setLoop(enabled) {
+        state.loop = Boolean(enabled);
+        els.video.loop = state.loop;
+
+        try {
+            localStorage.setItem(LOOP_STORAGE_KEY, state.loop ? '1' : '0');
+        } catch {
+            /* 无法写入本地存储时仅在当前页面生效 */
+        }
+
+        syncLoopToggle();
+    }
+
     function getBufferedEnd() {
         const buffered = els.video.buffered;
         let end = 0;
@@ -707,6 +735,7 @@
         state.seeking = false;
         state.pendingSeek = null;
         hideLoading();
+        els.player.dataset.started = 'false';
         els.player.dataset.playing = 'false';
         els.playerMessage.hidden = true;
         els.playToggle.setAttribute('aria-label', '播放');
@@ -744,6 +773,7 @@
             if (!quality) return;
 
             state.started = true;
+            els.player.dataset.started = 'true';
             showLoading('正在加载视频…');
             video.preload = 'auto';
             video.src = quality.src;
@@ -882,6 +912,8 @@
     async function boot() {
         renderSpeedMenu();
         syncAutoplayToggle();
+        els.video.loop = state.loop;
+        syncLoopToggle();
 
         if (!videoId) {
             els.videoTitle.textContent = '未指定视频';
@@ -1061,6 +1093,12 @@
 
     els.autoplayToggle.addEventListener('click', () => {
         setAutoplay(!state.autoplay);
+        closeMenus();
+        wakeControls();
+    });
+
+    els.loopToggle.addEventListener('click', () => {
+        setLoop(!state.loop);
         closeMenus();
         wakeControls();
     });
