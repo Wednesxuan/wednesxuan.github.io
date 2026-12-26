@@ -88,6 +88,7 @@
     const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
     const AUTOPLAY_STORAGE_KEY = 'wednesxuan-video-autoplay';
     const LOOP_STORAGE_KEY = 'wednesxuan-video-loop';
+    const SEEK_MAX = 10000;
 
     function readAutoplayPreference() {
         try {
@@ -124,7 +125,8 @@
         statsTimer: 0,
         fallbackTimer: 0,
         fallbackOption: null,
-        usingMirror: false
+        usingMirror: false,
+        progressRaf: 0
     };
 
     const bitrateCache = new Map();
@@ -929,10 +931,24 @@
         return end;
     }
 
+    function getBufferedAhead() {
+        const video = els.video;
+        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const buffered = video.buffered;
+
+        for (let i = 0; i < buffered.length; i += 1) {
+            if (buffered.start(i) <= current && buffered.end(i) >= current) {
+                return Math.max(0, buffered.end(i) - current);
+            }
+        }
+
+        return 0;
+    }
+
     function updateBufferedUI() {
         const video = els.video;
         const total = Number.isFinite(video.duration) ? video.duration : 0;
-        const progress = Number(els.seek.value) / 1000;
+        const progress = Number(els.seek.value) / SEEK_MAX;
 
         state.bufferedRatio = total > 0 ? Math.min(1, getBufferedEnd() / total) : 0;
 
@@ -956,12 +972,40 @@
 
         if (total > 0) {
             const ratio = Math.min(1, Math.max(0, current / total));
-            els.seek.value = String(Math.round(ratio * 1000));
-            els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
+            els.seek.value = String(Math.round(ratio * SEEK_MAX));
+            els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(3)}%`);
         }
 
         els.seek.setAttribute('aria-valuetext', `${formatTime(current)} / ${formatTime(total)}`);
         updateBufferedUI();
+    }
+
+    function updateProgressFrame() {
+        state.progressRaf = 0;
+        const video = els.video;
+        if (video.paused || video.ended) return;
+
+        if (!state.seeking) {
+            const total = Number.isFinite(video.duration) ? video.duration : 0;
+            const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+            if (total > 0) {
+                const ratio = Math.min(1, Math.max(0, current / total));
+                els.seek.value = String(Math.round(ratio * SEEK_MAX));
+                els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(3)}%`);
+            }
+        }
+
+        state.progressRaf = window.requestAnimationFrame(updateProgressFrame);
+    }
+
+    function startProgressLoop() {
+        if (state.progressRaf || els.video.paused || els.video.ended) return;
+        state.progressRaf = window.requestAnimationFrame(updateProgressFrame);
+    }
+
+    function stopProgressLoop() {
+        if (state.progressRaf) window.cancelAnimationFrame(state.progressRaf);
+        state.progressRaf = 0;
     }
 
     function updateVolumeUI() {
@@ -1027,9 +1071,9 @@
         els.statDuration.textContent = total > 0 ? formatTime(total) : '未知';
         els.statTime.textContent = `${formatTime(current)} / ${formatTime(total)}`;
 
-        const bufferedEnd = getBufferedEnd();
+        const bufferedAhead = getBufferedAhead();
         els.statBuffered.textContent = total > 0
-            ? `${formatTime(bufferedEnd)}（${Math.round(Math.min(1, bufferedEnd / total) * 100)}%）`
+            ? `${Math.max(0, Math.round(bufferedAhead))} 秒`
             : '—';
 
         els.statRate.textContent = `${video.playbackRate}×`;
@@ -1496,6 +1540,7 @@
     els.video.addEventListener('play', () => {
         els.player.dataset.playing = 'true';
         els.playToggle.setAttribute('aria-label', '暂停');
+        startProgressLoop();
         wakeControls();
     });
 
@@ -1504,12 +1549,14 @@
         els.playToggle.setAttribute('aria-label', '播放');
         els.player.classList.remove('controls-hidden');
         clearTimeout(state.hideTimer);
+        stopProgressLoop();
     });
 
     els.video.addEventListener('ended', () => {
         els.player.dataset.playing = 'false';
         els.playToggle.setAttribute('aria-label', '播放');
         els.player.classList.remove('controls-hidden');
+        stopProgressLoop();
     });
 
     els.video.addEventListener('waiting', () => {
@@ -1521,6 +1568,7 @@
     els.video.addEventListener('playing', () => {
         hideLoading();
         clearSourceWatchdog();
+        startProgressLoop();
         wakeControls();
     });
 
@@ -1558,7 +1606,7 @@
         if (!Number.isFinite(total) || total <= 0) return;
 
         state.seeking = true;
-        const ratio = Number(els.seek.value) / 1000;
+        const ratio = Number(els.seek.value) / SEEK_MAX;
         state.pendingSeek = ratio * total;
         els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
         els.currentTime.textContent = formatTime(ratio * total);
