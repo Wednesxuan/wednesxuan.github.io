@@ -104,6 +104,8 @@
         statsTimer: 0
     };
 
+    const bitrateCache = new Map();
+
     function escapeHTML(value) {
         return String(value).replace(/[&<>"']/g, character => ({
             '&': '&amp;',
@@ -164,8 +166,179 @@
         const bitsPerSecond = Number(value);
 
         if (!Number.isFinite(bitsPerSecond) || bitsPerSecond <= 0) return '—';
-        if (bitsPerSecond >= 1000000) return `${(bitsPerSecond / 1000000).toFixed(2)} Mbps`;
         return `${Math.round(bitsPerSecond / 1000)} kbps`;
+    }
+
+    function readAscii(bytes, start, length) {
+        let text = '';
+        for (let i = 0; i < length; i += 1) text += String.fromCharCode(bytes[start + i]);
+        return text;
+    }
+
+    function readChildBoxes(bytes, start, end) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const boxes = [];
+        let offset = start;
+
+        while (offset + 8 <= end) {
+            let size = view.getUint32(offset);
+            const type = readAscii(bytes, offset + 4, 4);
+            let headerSize = 8;
+
+            if (size === 1) {
+                if (offset + 16 > end) break;
+                size = Number(view.getBigUint64(offset + 8));
+                headerSize = 16;
+            } else if (size === 0) {
+                size = end - offset;
+            }
+
+            if (size < headerSize || offset + size > end) break;
+            boxes.push({ type, dataStart: offset + headerSize, end: offset + size });
+            offset += size;
+        }
+
+        return boxes;
+    }
+
+    function childBox(bytes, parent, type) {
+        if (!parent) return null;
+        return readChildBoxes(bytes, parent.dataStart, parent.end).find(box => box.type === type) || null;
+    }
+
+    function parseMp4Bitrates(bytes) {
+        const moovChildren = readChildBoxes(bytes, 0, bytes.length);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let videoBitrate = null;
+        let audioBitrate = null;
+        let audioTrackFound = false;
+
+        for (const trak of moovChildren.filter(box => box.type === 'trak')) {
+            const mdia = childBox(bytes, trak, 'mdia');
+            const mdhd = childBox(bytes, mdia, 'mdhd');
+            const hdlr = childBox(bytes, mdia, 'hdlr');
+            const stbl = childBox(bytes, childBox(bytes, mdia, 'minf'), 'stbl');
+            const stsz = childBox(bytes, stbl, 'stsz');
+
+            if (!mdhd || !hdlr || !stsz) continue;
+
+            const handler = readAscii(bytes, hdlr.dataStart + 8, 4);
+            if (handler !== 'vide' && handler !== 'soun') continue;
+
+            const version = bytes[mdhd.dataStart];
+            let cursor = mdhd.dataStart + 4 + (version === 1 ? 16 : 8);
+            if (cursor + 4 > mdhd.end) continue;
+
+            const timescale = view.getUint32(cursor);
+            cursor += 4;
+
+            let duration;
+            if (version === 1) {
+                if (cursor + 8 > mdhd.end) continue;
+                duration = Number(view.getBigUint64(cursor));
+            } else {
+                if (cursor + 4 > mdhd.end) continue;
+                duration = view.getUint32(cursor);
+            }
+
+            if (!timescale || !duration) continue;
+
+            const sampleSize = view.getUint32(stsz.dataStart + 4);
+            const sampleCount = view.getUint32(stsz.dataStart + 8);
+            let totalBytes = 0;
+
+            if (sampleSize > 0) {
+                totalBytes = sampleSize * sampleCount;
+            } else {
+                const entriesEnd = stsz.end;
+                let entry = stsz.dataStart + 12;
+
+                if (entry + sampleCount * 4 > entriesEnd) continue;
+
+                for (let i = 0; i < sampleCount; i += 1) {
+                    totalBytes += view.getUint32(entry);
+                    entry += 4;
+                }
+            }
+
+            if (!totalBytes) continue;
+
+            const bitrate = totalBytes * 8 / (duration / timescale);
+            if (!Number.isFinite(bitrate)) continue;
+
+            if (handler === 'vide' && videoBitrate === null) videoBitrate = bitrate;
+            if (handler === 'soun') {
+                audioTrackFound = true;
+                if (audioBitrate === null) audioBitrate = bitrate;
+            }
+        }
+
+        if (videoBitrate === null) throw new Error('未找到可用的 MP4 视频轨道');
+        return { videoBitrate, audioBitrate: audioTrackFound ? audioBitrate : null };
+    }
+
+    async function fetchByteRange(url, start, end) {
+        const response = await fetch(url, {
+            headers: { Range: `bytes=${start}-${end}` },
+            cache: 'no-store'
+        });
+
+        if (response.status !== 206) {
+            throw new Error(`Range 请求返回 HTTP ${response.status}`);
+        }
+
+        const range = response.headers.get('Content-Range') || '';
+        const match = /\/(\d+)\s*$/.exec(range);
+        if (!match) throw new Error('服务器没有返回文件大小');
+
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!bytes.length) throw new Error('读取到的数据为空');
+
+        return { bytes, total: Number(match[1]) };
+    }
+
+    async function readMp4Moov(url) {
+        const first = await fetchByteRange(url, 0, 15);
+        const total = first.total;
+        let offset = 0;
+        let header = first.bytes;
+
+        for (let step = 0; step < 100 && offset + 8 <= total; step += 1) {
+            if (header.length < 8) throw new Error('MP4 盒子头不完整');
+
+            const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+            let size = view.getUint32(0);
+            const type = readAscii(header, 4, 4);
+            let headerSize = 8;
+
+            if (size === 1) {
+                if (header.length < 16) throw new Error('MP4 大盒子头不完整');
+                size = Number(view.getBigUint64(8));
+                headerSize = 16;
+            } else if (size === 0) {
+                size = total - offset;
+            }
+
+            if (size < headerSize || offset + size > total) throw new Error('MP4 盒子大小异常');
+
+            if (type === 'moov') {
+                if (size - headerSize > 64 * 1024 * 1024) throw new Error('moov 元数据过大');
+                if (size === headerSize) return new Uint8Array();
+                return (await fetchByteRange(url, offset + headerSize, offset + size - 1)).bytes;
+            }
+
+            offset += size;
+            if (offset + 8 <= total) {
+                header = (await fetchByteRange(url, offset, Math.min(offset + 15, total - 1))).bytes;
+            }
+        }
+
+        throw new Error('未找到 moov 元数据');
+    }
+
+    async function detectMp4Bitrates(url) {
+        const moov = await readMp4Moov(url);
+        return parseMp4Bitrates(moov);
     }
 
     function resolveQualities(info) {
@@ -344,10 +517,22 @@
             ? `${video.videoWidth} × ${video.videoHeight}`
             : '未知';
 
-        const videoBitrate = activeQuality.videoBitrate ?? (state.info ? state.info.videoBitrate : undefined);
-        const audioBitrate = activeQuality.audioBitrate ?? (state.info ? state.info.audioBitrate : undefined);
-        els.statVideoBitrate.textContent = formatBitrate(videoBitrate);
-        els.statAudioBitrate.textContent = formatBitrate(audioBitrate);
+        const detected = bitrateCache.get(activeQuality.src);
+        const videoBitrate = detected?.videoBitrate ?? activeQuality.videoBitrate ?? state.info?.videoBitrate;
+        const audioBitrate = detected?.audioBitrate ?? activeQuality.audioBitrate ?? state.info?.audioBitrate;
+
+        if (detected?.status === 'loading' && videoBitrate == null) {
+            els.statVideoBitrate.textContent = '正在检测…';
+            els.statAudioBitrate.textContent = '正在检测…';
+        } else if (detected?.status === 'failed' && videoBitrate == null) {
+            els.statVideoBitrate.textContent = '无法检测';
+            els.statAudioBitrate.textContent = '无法检测';
+        } else {
+            els.statVideoBitrate.textContent = formatBitrate(videoBitrate);
+            els.statAudioBitrate.textContent = detected?.status === 'ready' && detected.audioBitrate === null
+                ? '无音频'
+                : formatBitrate(audioBitrate);
+        }
 
         els.statDuration.textContent = total > 0 ? formatTime(total) : '未知';
         els.statTime.textContent = `${formatTime(current)} / ${formatTime(total)}`;
@@ -373,8 +558,29 @@
                 : video.paused ? '暂停' : (video.readyState < 3 ? '缓冲中' : '播放中');
     }
 
+    function ensureBitrateDetection() {
+        const quality = state.qualities[state.activeQuality];
+        if (!quality || bitrateCache.has(quality.src)) return;
+
+        const entry = { status: 'loading', videoBitrate: null, audioBitrate: null };
+        bitrateCache.set(quality.src, entry);
+
+        detectMp4Bitrates(quality.src).then(result => {
+            entry.status = 'ready';
+            entry.videoBitrate = result.videoBitrate;
+            entry.audioBitrate = result.audioBitrate;
+
+            if (state.qualities[state.activeQuality]?.src === quality.src) updateStats();
+        }).catch(error => {
+            entry.status = 'failed';
+            if (state.qualities[state.activeQuality]?.src === quality.src) updateStats();
+            console.warn('无法自动检测 MP4 码率：', error);
+        });
+    }
+
     function showStats() {
         els.statsPanel.hidden = false;
+        ensureBitrateDetection();
         updateStats();
         clearInterval(state.statsTimer);
         state.statsTimer = window.setInterval(updateStats, 500);
@@ -508,6 +714,7 @@
             video.preload = 'auto';
             video.src = quality.src;
             video.load();
+            ensureBitrateDetection();
         }
 
         if (video.ended) {
@@ -594,6 +801,7 @@
         state.activeQuality = index;
         els.qualityLabel.textContent = next.label;
         renderQualityMenu();
+        ensureBitrateDetection();
 
         if (!state.started) return;
 
