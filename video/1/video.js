@@ -1,0 +1,635 @@
+(() => {
+    'use strict';
+
+    const $ = id => document.getElementById(id);
+
+    const els = {
+        player: $('player'),
+        video: $('video'),
+        playerLoading: $('playerLoading'),
+        playerLoadingText: $('playerLoadingText'),
+        bigPlay: $('bigPlay'),
+        seek: $('seek'),
+        playToggle: $('playToggle'),
+        currentTime: $('currentTime'),
+        duration: $('duration'),
+        muteToggle: $('muteToggle'),
+        volume: $('volume'),
+        speedToggle: $('speedToggle'),
+        speedLabel: $('speedLabel'),
+        speedMenu: $('speedMenu'),
+        qualityToggle: $('qualityToggle'),
+        qualityLabel: $('qualityLabel'),
+        qualityMenu: $('qualityMenu'),
+        fullscreenToggle: $('fullscreenToggle'),
+        playerMessage: $('playerMessage'),
+        playerMessageTitle: $('playerMessageTitle'),
+        playerMessageDetail: $('playerMessageDetail'),
+        playerRetry: $('playerRetry'),
+        videoTitle: $('videoTitle'),
+        metaChips: $('metaChips'),
+        publishedChip: $('publishedChip'),
+        publishedText: $('publishedText'),
+        editedChip: $('editedChip'),
+        editedText: $('editedText'),
+        sourceChip: $('sourceChip'),
+        sourceText: $('sourceText'),
+        descriptionBlock: $('descriptionBlock'),
+        videoDescription: $('videoDescription'),
+        infoFileLink: $('infoFileLink')
+    };
+
+    const trimmedPath = location.pathname.replace(/\/+$/, '') || '/';
+    const lastSegment = trimmedPath.split('/').pop() || '';
+    const videoId = decodeURIComponent(lastSegment.replace(/\.html$/i, ''));
+    const pageDir = new URL(trimmedPath.replace(/[^/]*$/, ''), location.origin);
+    const infoUrl = new URL(`${encodeURIComponent(videoId)}/info.json`, pageDir);
+
+    const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+
+    const state = {
+        info: null,
+        qualities: [],
+        activeQuality: 0,
+        rate: 1,
+        ready: false,
+        seeking: false,
+        hideTimer: 0
+    };
+
+    function escapeHTML(value) {
+        return String(value).replace(/[&<>"']/g, character => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        })[character]);
+    }
+
+    function formatTime(value) {
+        if (!Number.isFinite(value) || value <= 0) return '0:00';
+
+        const total = Math.floor(value);
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const seconds = String(total % 60).padStart(2, '0');
+
+        return hours > 0
+            ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+            : `${minutes}:${seconds}`;
+    }
+
+    function formatDate(value) {
+        if (!value) return '';
+
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+
+        return new Intl.DateTimeFormat('zh-CN', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+            timeZone: 'Asia/Shanghai'
+        }).format(date);
+    }
+
+    function resolveUrl(value) {
+        if (typeof value !== 'string' || !value.trim()) return '';
+
+        try {
+            return new URL(value.trim(), infoUrl).href;
+        } catch {
+            return '';
+        }
+    }
+
+    function getSourceLabel(source) {
+        if (source === 0 || source === '0') return 'GitHub 直传';
+        if (typeof source === 'string' && source.trim()) return source.trim();
+        return '未知来源';
+    }
+
+    function resolveQualities(info) {
+        const list = [];
+
+        if (Array.isArray(info.qualities)) {
+            info.qualities.forEach((item, index) => {
+                if (!item || typeof item !== 'object') return;
+                const raw = item.video ?? item.url ?? item.value ?? item.src;
+                const src = resolveUrl(raw);
+                if (!src) return;
+                const label = typeof item.label === 'string' && item.label.trim()
+                    ? item.label.trim()
+                    : `清晰度 ${index + 1}`;
+                list.push({ label, src });
+            });
+        }
+
+        if (!list.length) {
+            const raw = String(info.source) === '0'
+                ? info.video
+                : (info.url || info.video);
+            const src = resolveUrl(raw);
+            if (src) list.push({ label: '原画', src });
+        }
+
+        return list;
+    }
+
+    function renderInfo(info) {
+        const title = typeof info.title === 'string' && info.title.trim()
+            ? info.title.trim()
+            : '未命名视频';
+
+        els.videoTitle.textContent = title;
+        document.title = `${title} · Wednesxuan 的小网站`;
+
+        const published = formatDate(info.publishedAt);
+        if (published) {
+            els.publishedText.textContent = published;
+            els.publishedChip.hidden = false;
+        }
+
+        const edited = formatDate(info.editedAt);
+        if (edited) {
+            els.editedText.textContent = edited;
+            els.editedChip.hidden = false;
+        }
+
+        const source = getSourceLabel(info.source);
+        els.sourceText.textContent = source;
+        els.sourceChip.hidden = false;
+        els.metaChips.hidden = false;
+
+        if (typeof info.description === 'string' && info.description.trim()) {
+            els.videoDescription.textContent = info.description.trim();
+            els.descriptionBlock.hidden = false;
+        }
+
+        els.infoFileLink.href = infoUrl.href;
+        els.infoFileLink.textContent = `video/${videoId}/info.json`;
+    }
+
+    function renderSpeedMenu() {
+        const rows = SPEEDS.map(speed => `
+            <button class="menu-item" type="button" role="menuitemradio" data-speed="${speed}" aria-checked="${speed === state.rate}">
+                <span>${speed}×</span>${CHECK_SVG}
+            </button>
+        `).join('');
+
+        els.speedMenu.innerHTML = `<p class="menu-title">播放速度</p>${rows}`;
+    }
+
+    function renderQualityMenu() {
+        const rows = state.qualities.map((item, index) => `
+            <button class="menu-item" type="button" role="menuitemradio" data-quality="${index}" aria-checked="${index === state.activeQuality}">
+                <span>${escapeHTML(item.label)}</span>${CHECK_SVG}
+            </button>
+        `).join('');
+
+        els.qualityMenu.innerHTML = `<p class="menu-title">清晰度</p>${rows}`;
+    }
+
+    function updateTimeUI() {
+        const video = els.video;
+        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const total = Number.isFinite(video.duration) ? video.duration : 0;
+
+        els.currentTime.textContent = formatTime(current);
+        els.duration.textContent = formatTime(total);
+
+        if (!state.seeking && total > 0) {
+            const ratio = Math.min(1, Math.max(0, current / total));
+            els.seek.value = String(Math.round(ratio * 1000));
+            els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
+        }
+
+        els.seek.setAttribute('aria-valuetext', `${formatTime(current)} / ${formatTime(total)}`);
+    }
+
+    function updateVolumeUI() {
+        const video = els.video;
+        const muted = video.muted || video.volume === 0;
+
+        els.volume.value = String(video.volume);
+        els.volume.style.setProperty('--volume', `${Math.round(video.volume * 100)}%`);
+        els.player.dataset.muted = String(muted);
+        els.muteToggle.setAttribute('aria-label', muted ? '取消静音' : '静音');
+        els.volume.setAttribute('aria-valuetext', `${Math.round(video.volume * 100)}%`);
+    }
+
+    function setSpeed(rate) {
+        state.rate = rate;
+        els.video.playbackRate = rate;
+        els.speedLabel.textContent = `${rate}×`;
+        els.speedMenu.querySelectorAll('.menu-item').forEach(item => {
+            item.setAttribute('aria-checked', String(Number(item.dataset.speed) === rate));
+        });
+    }
+
+    function closeMenus() {
+        document.querySelectorAll('.player-menu').forEach(menu => {
+            menu.hidden = true;
+        });
+
+        document.querySelectorAll('[aria-haspopup="menu"]').forEach(button => {
+            button.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    function toggleMenu(menu, button) {
+        const shouldOpen = menu.hidden;
+        closeMenus();
+
+        if (shouldOpen) {
+            menu.hidden = false;
+            button.setAttribute('aria-expanded', 'true');
+        }
+    }
+
+    function wakeControls() {
+        els.player.classList.remove('controls-hidden');
+        clearTimeout(state.hideTimer);
+        state.hideTimer = 0;
+
+        if (!els.video.paused && !els.video.ended) {
+            state.hideTimer = window.setTimeout(() => {
+                if (document.querySelector('.player-menu:not([hidden])')) return;
+                if (!els.video.paused && !els.video.ended) {
+                    els.player.classList.add('controls-hidden');
+                }
+            }, 2600);
+        }
+    }
+
+    function showPlayerError(title, detail) {
+        state.ready = false;
+        clearTimeout(state.hideTimer);
+        els.player.dataset.ready = 'false';
+        els.player.dataset.playing = 'false';
+        els.player.classList.remove('controls-hidden');
+        els.playerLoading.hidden = true;
+        els.playerMessageTitle.textContent = title;
+        els.playerMessageDetail.textContent = detail;
+        els.playerMessage.hidden = false;
+    }
+
+    function togglePlay() {
+        if (!state.ready) return;
+
+        const video = els.video;
+
+        if (video.paused || video.ended) {
+            if (video.ended) {
+                try { video.currentTime = 0; } catch { /* 忽略无法定位的情况 */ }
+            }
+
+            video.play().catch(() => {
+                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。');
+            });
+        } else {
+            video.pause();
+        }
+    }
+
+    function seekBy(seconds) {
+        const video = els.video;
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+
+        video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + seconds));
+    }
+
+    function changeVolume(delta) {
+        const video = els.video;
+        video.muted = false;
+        video.volume = Math.min(1, Math.max(0, video.volume + delta));
+    }
+
+    function toggleMute() {
+        const video = els.video;
+
+        if (video.muted || video.volume === 0) {
+            if (video.volume === 0) video.volume = 0.5;
+            video.muted = false;
+        } else {
+            video.muted = true;
+        }
+    }
+
+    async function toggleFullscreen() {
+        try {
+            if (document.fullscreenElement) {
+                await document.exitFullscreen();
+            } else if (els.player.requestFullscreen) {
+                await els.player.requestFullscreen();
+            } else if (els.player.webkitRequestFullscreen) {
+                els.player.webkitRequestFullscreen();
+            }
+        } catch {
+            /* 浏览器拒绝全屏时不打断播放 */
+        }
+    }
+
+    function updateFullscreenUI() {
+        const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+        els.player.dataset.fullscreen = String(active);
+        els.fullscreenToggle.setAttribute('aria-label', active ? '退出全屏' : '进入全屏');
+    }
+
+    function switchQuality(index) {
+        const next = state.qualities[index];
+        if (!next) return;
+
+        closeMenus();
+        if (index === state.activeQuality) return;
+
+        const video = els.video;
+        const resumeTime = video.currentTime || 0;
+        const wasPlaying = !video.paused && !video.ended;
+
+        state.activeQuality = index;
+        els.qualityLabel.textContent = next.label;
+        renderQualityMenu();
+
+        video.addEventListener('loadedmetadata', () => {
+            try {
+                video.currentTime = Math.min(resumeTime, video.duration || resumeTime);
+            } catch {
+                /* 忽略无法定位的情况 */
+            }
+
+            if (wasPlaying) video.play().catch(() => {});
+        }, { once: true });
+
+        video.src = next.src;
+        video.load();
+        wakeControls();
+    }
+
+    function setupVideo(info) {
+        const cover = resolveUrl(info.cover);
+        if (cover) els.video.poster = cover;
+
+        state.qualities = resolveQualities(info);
+
+        if (!state.qualities.length) {
+            showPlayerError('没有可用的视频地址', 'info.json 中缺少 video 或 url 字段。');
+            return;
+        }
+
+        state.activeQuality = 0;
+        els.qualityLabel.textContent = state.qualities[0].label;
+        renderQualityMenu();
+        els.video.src = state.qualities[0].src;
+        els.video.load();
+    }
+
+    function renderRawInfo(info) {
+        const raw = document.getElementById('rawInfo');
+        if (!raw) return;
+
+        raw.textContent = JSON.stringify(info, null, 4);
+    }
+
+    async function boot() {
+        renderSpeedMenu();
+
+        try {
+            const response = await fetch(infoUrl, { cache: 'no-store' });
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const info = await response.json();
+            if (!info || typeof info !== 'object') {
+                throw new Error('info.json 的内容不是对象');
+            }
+
+            state.info = info;
+            renderInfo(info);
+            renderRawInfo(info);
+            setupVideo(info);
+        } catch (error) {
+            els.videoTitle.textContent = '读取视频信息失败';
+
+            if (location.protocol === 'file:') {
+                showPlayerError('本地直接打开无法读取 info.json', '请用 preview.cmd 或 server.mjs 启动本地服务器后访问 /video/1，或者部署到 GitHub Pages。');
+            } else {
+                showPlayerError('无法读取视频信息', `请确认 ${infoUrl.pathname} 存在且内容为有效的 JSON。`);
+            }
+
+            console.warn('读取视频信息失败：', error);
+        }
+    }
+
+    // ---------------------------------------------------------
+    // 视频元素事件
+    // ---------------------------------------------------------
+    els.video.addEventListener('loadedmetadata', () => {
+        state.ready = true;
+        els.player.dataset.ready = 'true';
+        els.playerLoading.hidden = true;
+        els.playerMessage.hidden = true;
+        els.seek.disabled = false;
+        els.video.playbackRate = state.rate;
+        updateTimeUI();
+    });
+
+    els.video.addEventListener('timeupdate', updateTimeUI);
+    els.video.addEventListener('durationchange', updateTimeUI);
+    els.video.addEventListener('volumechange', updateVolumeUI);
+
+    els.video.addEventListener('play', () => {
+        els.player.dataset.playing = 'true';
+        els.playToggle.setAttribute('aria-label', '暂停');
+        wakeControls();
+    });
+
+    els.video.addEventListener('pause', () => {
+        els.player.dataset.playing = 'false';
+        els.playToggle.setAttribute('aria-label', '播放');
+        els.player.classList.remove('controls-hidden');
+        clearTimeout(state.hideTimer);
+    });
+
+    els.video.addEventListener('ended', () => {
+        els.player.dataset.playing = 'false';
+        els.playToggle.setAttribute('aria-label', '播放');
+        els.player.classList.remove('controls-hidden');
+    });
+
+    els.video.addEventListener('waiting', () => {
+        if (!state.ready || els.video.paused) return;
+        els.playerLoadingText.textContent = '正在缓冲…';
+        els.playerLoading.hidden = false;
+    });
+
+    els.video.addEventListener('playing', () => {
+        els.playerLoading.hidden = true;
+    });
+
+    els.video.addEventListener('canplay', () => {
+        if (state.ready) els.playerLoading.hidden = true;
+    });
+
+    els.video.addEventListener('error', () => {
+        const code = els.video.error ? els.video.error.code : 0;
+        const detail = code === 4
+            ? '当前浏览器无法播放这个视频（格式不支持或地址不可用）。'
+            : '请检查视频地址或网络连接。';
+        showPlayerError('视频加载失败', detail);
+    });
+
+    // ---------------------------------------------------------
+    // 播放器交互
+    // ---------------------------------------------------------
+    els.bigPlay.addEventListener('click', togglePlay);
+    els.playToggle.addEventListener('click', togglePlay);
+    els.video.addEventListener('click', togglePlay);
+
+    els.seek.addEventListener('pointerdown', () => {
+        state.seeking = true;
+    });
+
+    els.seek.addEventListener('input', () => {
+        const total = els.video.duration;
+        if (!Number.isFinite(total) || total <= 0) return;
+
+        const ratio = Number(els.seek.value) / 1000;
+        els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
+        els.currentTime.textContent = formatTime(ratio * total);
+        els.video.currentTime = ratio * total;
+    });
+
+    function endSeeking() {
+        if (!state.seeking) return;
+        state.seeking = false;
+        updateTimeUI();
+    }
+
+    els.seek.addEventListener('change', endSeeking);
+    els.seek.addEventListener('pointerup', endSeeking);
+    els.seek.addEventListener('pointercancel', endSeeking);
+    window.addEventListener('pointerup', endSeeking);
+
+    els.volume.addEventListener('input', () => {
+        const value = Number(els.volume.value);
+        els.video.volume = value;
+        els.video.muted = value === 0;
+    });
+
+    els.muteToggle.addEventListener('click', toggleMute);
+    els.fullscreenToggle.addEventListener('click', toggleFullscreen);
+
+    els.speedToggle.addEventListener('click', () => {
+        toggleMenu(els.speedMenu, els.speedToggle);
+        wakeControls();
+    });
+
+    els.qualityToggle.addEventListener('click', () => {
+        toggleMenu(els.qualityMenu, els.qualityToggle);
+        wakeControls();
+    });
+
+    els.speedMenu.addEventListener('click', event => {
+        const button = event.target.closest('button[data-speed]');
+        if (!button) return;
+
+        setSpeed(Number(button.dataset.speed));
+        closeMenus();
+        wakeControls();
+    });
+
+    els.qualityMenu.addEventListener('click', event => {
+        const button = event.target.closest('button[data-quality]');
+        if (!button) return;
+
+        switchQuality(Number(button.dataset.quality));
+        wakeControls();
+    });
+
+    document.addEventListener('click', event => {
+        if (!(event.target instanceof Element) || !event.target.closest('.menu-anchor')) {
+            closeMenus();
+        }
+    });
+
+    document.addEventListener('fullscreenchange', updateFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+
+    els.player.addEventListener('pointermove', wakeControls);
+    els.player.addEventListener('pointerdown', wakeControls);
+
+    els.playerRetry.addEventListener('click', () => window.location.reload());
+
+    // ---------------------------------------------------------
+    // 键盘快捷键
+    // ---------------------------------------------------------
+    document.addEventListener('keydown', event => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+
+        if (event.key === 'Escape') {
+            closeMenus();
+            return;
+        }
+
+        if (!state.ready) return;
+
+        const target = event.target;
+        if (target instanceof Element && target.closest('input, select, textarea, [contenteditable="true"]')) {
+            return;
+        }
+
+        const onButton = target instanceof Element && Boolean(target.closest('button, a, [role="button"]'));
+        let handled = true;
+
+        switch (event.key) {
+            case ' ':
+            case 'Spacebar':
+                /* 焦点在按钮上时沿用按钮自身的空格行为 */
+                if (onButton) return;
+                togglePlay();
+                break;
+            case 'k':
+            case 'K':
+                togglePlay();
+                break;
+            case 'ArrowLeft':
+                seekBy(-5);
+                break;
+            case 'ArrowRight':
+                seekBy(5);
+                break;
+            case 'ArrowUp':
+                changeVolume(0.05);
+                break;
+            case 'ArrowDown':
+                changeVolume(-0.05);
+                break;
+            case 'm':
+            case 'M':
+                toggleMute();
+                break;
+            case 'f':
+            case 'F':
+                toggleFullscreen();
+                break;
+            default:
+                handled = false;
+        }
+
+        if (handled) {
+            event.preventDefault();
+            wakeControls();
+        }
+    });
+
+    boot();
+})();
