@@ -36,7 +36,21 @@
         sourceText: $('sourceText'),
         descriptionBlock: $('descriptionBlock'),
         videoDescription: $('videoDescription'),
-        infoFileLink: $('infoFileLink')
+        infoFileLink: $('infoFileLink'),
+        contextMenu: $('contextMenu'),
+        contextStats: $('contextStats'),
+        statsPanel: $('statsPanel'),
+        statsClose: $('statsClose'),
+        statId: $('statId'),
+        statPath: $('statPath'),
+        statResolution: $('statResolution'),
+        statDuration: $('statDuration'),
+        statTime: $('statTime'),
+        statBuffered: $('statBuffered'),
+        statRate: $('statRate'),
+        statVolume: $('statVolume'),
+        statFrames: $('statFrames'),
+        statState: $('statState')
     };
 
     const pageDir = new URL('./', location.href);
@@ -56,7 +70,10 @@
         rate: 1,
         ready: false,
         seeking: false,
-        hideTimer: 0
+        pendingSeek: null,
+        bufferedRatio: 0,
+        hideTimer: 0,
+        statsTimer: 0
     };
 
     function escapeHTML(value) {
@@ -196,21 +213,50 @@
         els.qualityMenu.innerHTML = `<p class="menu-title">清晰度</p>${rows}`;
     }
 
+    function getBufferedEnd() {
+        const buffered = els.video.buffered;
+        let end = 0;
+
+        for (let i = 0; i < buffered.length; i++) {
+            end = Math.max(end, buffered.end(i));
+        }
+
+        return end;
+    }
+
+    function updateBufferedUI() {
+        const video = els.video;
+        const total = Number.isFinite(video.duration) ? video.duration : 0;
+        const progress = Number(els.seek.value) / 1000;
+
+        state.bufferedRatio = total > 0 ? Math.min(1, getBufferedEnd() / total) : 0;
+
+        const buffered = Math.max(progress, state.bufferedRatio);
+        els.seek.style.setProperty('--buffered', `${(buffered * 100).toFixed(2)}%`);
+    }
+
     function updateTimeUI() {
         const video = els.video;
-        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const total = Number.isFinite(video.duration) ? video.duration : 0;
 
-        els.currentTime.textContent = formatTime(current);
         els.duration.textContent = formatTime(total);
 
-        if (!state.seeking && total > 0) {
+        if (state.seeking) {
+            updateBufferedUI();
+            return;
+        }
+
+        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        els.currentTime.textContent = formatTime(current);
+
+        if (total > 0) {
             const ratio = Math.min(1, Math.max(0, current / total));
             els.seek.value = String(Math.round(ratio * 1000));
             els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
         }
 
         els.seek.setAttribute('aria-valuetext', `${formatTime(current)} / ${formatTime(total)}`);
+        updateBufferedUI();
     }
 
     function updateVolumeUI() {
@@ -222,6 +268,60 @@
         els.player.dataset.muted = String(muted);
         els.muteToggle.setAttribute('aria-label', muted ? '取消静音' : '静音');
         els.volume.setAttribute('aria-valuetext', `${Math.round(video.volume * 100)}%`);
+    }
+
+    function updateStats() {
+        const video = els.video;
+        const total = Number.isFinite(video.duration) ? video.duration : 0;
+        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+
+        els.statId.textContent = videoId || '—';
+
+        try {
+            const source = video.currentSrc || video.src;
+            els.statPath.textContent = source ? new URL(source).pathname : '—';
+        } catch {
+            els.statPath.textContent = '—';
+        }
+
+        els.statResolution.textContent = video.videoWidth > 0
+            ? `${video.videoWidth} × ${video.videoHeight}`
+            : '未知';
+        els.statDuration.textContent = total > 0 ? formatTime(total) : '未知';
+        els.statTime.textContent = `${formatTime(current)} / ${formatTime(total)}`;
+
+        const bufferedEnd = getBufferedEnd();
+        els.statBuffered.textContent = total > 0
+            ? `${formatTime(bufferedEnd)}（${Math.round(Math.min(1, bufferedEnd / total) * 100)}%）`
+            : '—';
+
+        els.statRate.textContent = `${video.playbackRate}×`;
+        els.statVolume.textContent = `${Math.round(video.volume * 100)}%${video.muted || video.volume === 0 ? '（静音）' : ''}`;
+
+        if (typeof video.getVideoPlaybackQuality === 'function') {
+            const quality = video.getVideoPlaybackQuality();
+            els.statFrames.textContent = `${quality.droppedVideoFrames} / ${quality.totalVideoFrames}`;
+        } else {
+            els.statFrames.textContent = '当前浏览器不支持';
+        }
+
+        els.statState.textContent = video.error
+            ? `出错（${video.error.code}）`
+            : video.paused ? '暂停' : (video.readyState < 3 ? '缓冲中' : '播放中');
+    }
+
+    function showStats() {
+        els.statsPanel.hidden = false;
+        updateStats();
+        clearInterval(state.statsTimer);
+        state.statsTimer = window.setInterval(updateStats, 500);
+        wakeControls();
+    }
+
+    function hideStats() {
+        els.statsPanel.hidden = true;
+        clearInterval(state.statsTimer);
+        state.statsTimer = 0;
     }
 
     function setSpeed(rate) {
@@ -451,6 +551,7 @@
 
     els.video.addEventListener('timeupdate', updateTimeUI);
     els.video.addEventListener('durationchange', updateTimeUI);
+    els.video.addEventListener('progress', updateBufferedUI);
     els.video.addEventListener('volumechange', updateVolumeUI);
 
     els.video.addEventListener('play', () => {
@@ -509,22 +610,32 @@
         const total = els.video.duration;
         if (!Number.isFinite(total) || total <= 0) return;
 
+        state.seeking = true;
         const ratio = Number(els.seek.value) / 1000;
+        state.pendingSeek = ratio * total;
         els.seek.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
         els.currentTime.textContent = formatTime(ratio * total);
-        els.video.currentTime = ratio * total;
+        els.seek.setAttribute('aria-valuetext', `${formatTime(ratio * total)} / ${formatTime(total)}`);
+        updateBufferedUI();
     });
 
-    function endSeeking() {
+    function commitSeek() {
         if (!state.seeking) return;
+
         state.seeking = false;
+
+        if (state.pendingSeek !== null) {
+            els.video.currentTime = state.pendingSeek;
+            state.pendingSeek = null;
+        }
+
         updateTimeUI();
     }
 
-    els.seek.addEventListener('change', endSeeking);
-    els.seek.addEventListener('pointerup', endSeeking);
-    els.seek.addEventListener('pointercancel', endSeeking);
-    window.addEventListener('pointerup', endSeeking);
+    els.seek.addEventListener('change', commitSeek);
+    els.seek.addEventListener('pointerup', commitSeek);
+    els.seek.addEventListener('pointercancel', commitSeek);
+    window.addEventListener('pointerup', commitSeek);
 
     els.volume.addEventListener('input', () => {
         const value = Number(els.volume.value);
@@ -534,6 +645,28 @@
 
     els.muteToggle.addEventListener('click', toggleMute);
     els.fullscreenToggle.addEventListener('click', toggleFullscreen);
+
+    els.player.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        closeMenus();
+
+        const rect = els.player.getBoundingClientRect();
+        els.contextMenu.hidden = false;
+
+        const maxLeft = Math.max(8, rect.width - els.contextMenu.offsetWidth - 8);
+        const maxTop = Math.max(8, rect.height - els.contextMenu.offsetHeight - 8);
+        els.contextMenu.style.left = `${Math.min(Math.max(8, event.clientX - rect.left), maxLeft)}px`;
+        els.contextMenu.style.top = `${Math.min(Math.max(8, event.clientY - rect.top), maxTop)}px`;
+
+        wakeControls();
+    });
+
+    els.contextStats.addEventListener('click', () => {
+        closeMenus();
+        showStats();
+    });
+
+    els.statsClose.addEventListener('click', hideStats);
 
     els.speedToggle.addEventListener('click', () => {
         toggleMenu(els.speedMenu, els.speedToggle);
@@ -584,6 +717,7 @@
 
         if (event.key === 'Escape') {
             closeMenus();
+            hideStats();
             return;
         }
 

@@ -390,6 +390,7 @@ button {
 
 .seek {
     --progress: 0%;
+    --buffered: 0%;
     display: block;
     width: 100%;
     height: 20px;
@@ -415,7 +416,12 @@ button {
 .seek::-webkit-slider-runnable-track {
     height: 5px;
     border-radius: var(--radius-pill);
-    background: linear-gradient(to right, #FFFFFF 0 var(--progress), rgba(255, 255, 255, .27) var(--progress) 100%);
+    background: linear-gradient(
+        to right,
+        #FFFFFF 0 var(--progress),
+        rgba(255, 255, 255, .56) var(--progress) var(--buffered),
+        rgba(255, 255, 255, .26) var(--buffered) 100%
+    );
 }
 
 .seek::-webkit-slider-thumb {
@@ -439,7 +445,11 @@ button {
 .seek::-moz-range-track {
     height: 5px;
     border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, .27);
+    background: linear-gradient(
+        to right,
+        rgba(255, 255, 255, .56) 0 var(--buffered),
+        rgba(255, 255, 255, .26) var(--buffered) 100%
+    );
 }
 
 .seek::-moz-range-progress {
@@ -716,6 +726,85 @@ button {
     aspect-ratio: auto;
     border-radius: 0;
     box-shadow: none;
+}
+
+/* 右键菜单与统计信息 */
+.context-menu {
+    right: auto;
+    bottom: auto;
+    z-index: 30;
+    min-width: 180px;
+}
+
+.menu-separator {
+    height: 1px;
+    margin: 4px 6px;
+    border: 0;
+    background: rgba(255, 255, 255, .12);
+}
+
+.stats-panel {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 12;
+    width: min(330px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 16px;
+    color: #FFFFFF;
+    background: rgba(20, 18, 24, .84);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, .45);
+    font-size: .78rem;
+    line-height: 1.6;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.stats-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.stats-head strong {
+    font-size: .85rem;
+}
+
+.stats-close {
+    padding: 2px 4px;
+    border: 0;
+    color: #D0BCFF;
+    background: transparent;
+    font-size: .78rem;
+    cursor: pointer;
+}
+
+.stats-grid {
+    margin: 0;
+}
+
+.stats-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 3px 0;
+}
+
+.stats-row dt {
+    color: rgba(255, 255, 255, .62);
+}
+
+.stats-row dd {
+    margin: 0;
+    color: rgba(255, 255, 255, .9);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
 }
 
 /* 播放器下方 */
