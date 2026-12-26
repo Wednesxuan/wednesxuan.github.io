@@ -1,7 +1,7 @@
 {
     "title": "WednesMusicArchive（单外链）",
     "description": "最后一个测试视频，以下是这个视频所属的歌曲信息\n曲名：デビルじゃないもん\n音乐：DECO*27、ピノキオピー\n演唱：初音ミク",
-    "publishedAt": "2026-04-26T14:01:48+08:00",
+    "publishedAt": "2026-12-26T22:01:27+08:00",
     "source": "Douyin",
     "qualityDiscovery": {
         "douyin": "/api/douyin-qualities?aweme_id=7632964455449595136"
