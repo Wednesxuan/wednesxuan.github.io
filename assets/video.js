@@ -30,6 +30,7 @@
         playerMessage: $('playerMessage'),
         playerMessageTitle: $('playerMessageTitle'),
         playerMessageDetail: $('playerMessageDetail'),
+        playerMessageCode: $('playerMessageCode'),
         playerRetry: $('playerRetry'),
         videoTitle: $('videoTitle'),
         metaChips: $('metaChips'),
@@ -990,15 +991,19 @@
         els.player.dataset.loading = 'false';
     }
 
-    function showPlayerError(title, detail) {
+    // 数字错误码：1-4 对应 HTMLMediaElement.error.code；101-105 为本播放器定义的错误。
+    function showPlayerError(title, detail, code = '') {
         state.ready = false;
         clearTimeout(state.hideTimer);
         els.player.dataset.ready = 'false';
         els.player.dataset.playing = 'false';
+        els.player.dataset.errorCode = code;
         els.player.classList.remove('controls-hidden');
         hideLoading();
         els.playerMessageTitle.textContent = title;
         els.playerMessageDetail.textContent = detail;
+        els.playerMessageCode.textContent = code ? `错误码：${code}` : '';
+        els.playerMessageCode.hidden = !code;
         els.playerMessage.hidden = false;
     }
 
@@ -1037,7 +1042,7 @@
                     return;
                 }
 
-                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。');
+                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。', '105');
             });
         }
     }
@@ -1183,7 +1188,7 @@
         state.sources = groupQualitiesBySource(state.qualities, info);
 
         if (!state.qualities.length) {
-            showPlayerError('没有可用的视频地址', 'info.json 中缺少 video 或 url 字段。');
+            showPlayerError('没有可用的视频地址', 'info.json 中缺少 video 或 url 字段。', '104');
             return;
         }
 
@@ -1195,6 +1200,7 @@
 
         state.ready = true;
         els.player.dataset.ready = 'true';
+        delete els.player.dataset.errorCode;
         els.playerMessage.hidden = true;
         hideLoading();
         updateTimeUI();
@@ -1211,7 +1217,7 @@
 
         if (!videoId) {
             els.videoTitle.textContent = '未指定视频';
-            showPlayerError('缺少视频编号', '请访问 /video/1，或在地址末尾加上 #video=1。');
+            showPlayerError('缺少视频编号', '请访问 /video/1，或在地址末尾加上 #video=1。', '103');
             return;
         }
 
@@ -1234,9 +1240,9 @@
             els.videoTitle.textContent = '读取视频信息失败';
 
             if (location.protocol === 'file:') {
-                showPlayerError('本地直接打开无法读取 info.json', '请用 preview.cmd 或 server.mjs 启动本地服务器后访问 /video/1，或者部署到 GitHub Pages。');
+                showPlayerError('本地直接打开无法读取 info.json', '请用 preview.cmd 或 server.mjs 启动本地服务器后访问 /video/1，或者部署到 GitHub Pages。', '102');
             } else {
-                showPlayerError('无法读取视频信息', `请确认 ${infoUrl.pathname} 存在且内容为有效的 JSON。`);
+                showPlayerError('无法读取视频信息', `请确认 ${infoUrl.pathname} 存在且内容为有效的 JSON。${error.message ? `（${error.message}）` : ''}`, '101');
             }
 
             console.warn('读取视频信息失败：', error);
@@ -1291,10 +1297,16 @@
 
     els.video.addEventListener('error', () => {
         const code = els.video.error ? els.video.error.code : 0;
+        const quality = state.qualities[state.activeQuality];
+        const sourceText = quality
+            ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
+            : '';
+        const errorCode = String(code || 0);
         const detail = code === 4
-            ? '当前浏览器无法播放这个视频（格式不支持或地址不可用）。'
-            : '请检查视频地址或网络连接。';
-        showPlayerError('视频加载失败', detail);
+            ? `当前浏览器无法播放这个视频（格式不支持或地址不可用）。${sourceText}`
+            : `请检查视频地址或网络连接。${sourceText}`;
+        console.error('[播放器] 视频加载失败', { code: errorCode, source: quality?.src, error: els.video.error });
+        showPlayerError('视频加载失败', detail, errorCode);
     });
 
     // ---------------------------------------------------------

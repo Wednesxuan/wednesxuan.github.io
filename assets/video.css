@@ -352,6 +352,20 @@ button {
     line-height: 1.7;
 }
 
+.player-message .player-message-code {
+    margin-top: 2px;
+    padding: 3px 10px;
+    border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 999px;
+    color: rgba(255, 255, 255, .62);
+    background: rgba(255, 255, 255, .05);
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: .7rem;
+    line-height: 1.5;
+    letter-spacing: .03em;
+    user-select: all;
+}
+
 .message-button {
     min-height: 38px;
     margin-top: 4px;
