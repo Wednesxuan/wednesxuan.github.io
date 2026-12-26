@@ -46,6 +46,7 @@ function makeProxyResponse(upstream) {
         const value = upstream.headers.get(name);
         if (value) headers.set(name, value);
     }
+    if (upstream.ok) headers.set('Accept-Ranges', 'bytes');
     if (upstream.ok && upstream.url) headers.set('X-Video-Url', encodeURIComponent(upstream.url));
     headers.set('Cache-Control', 'no-store');
 
