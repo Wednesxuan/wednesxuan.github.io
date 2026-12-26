@@ -282,7 +282,8 @@ button {
 }
 
 .player[data-playing="true"] .big-play,
-.player[data-ready="false"] .big-play {
+.player[data-ready="false"] .big-play,
+.player[data-loading="true"] .big-play {
     visibility: hidden;
     opacity: 0;
     pointer-events: none;

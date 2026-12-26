@@ -21,6 +21,9 @@
         qualityToggle: $('qualityToggle'),
         qualityLabel: $('qualityLabel'),
         qualityMenu: $('qualityMenu'),
+        settingsToggle: $('settingsToggle'),
+        settingsMenu: $('settingsMenu'),
+        autoplayToggle: $('autoplayToggle'),
         fullscreenToggle: $('fullscreenToggle'),
         playerMessage: $('playerMessage'),
         playerMessageTitle: $('playerMessageTitle'),
@@ -36,7 +39,6 @@
         sourceText: $('sourceText'),
         descriptionBlock: $('descriptionBlock'),
         videoDescription: $('videoDescription'),
-        infoFileLink: $('infoFileLink'),
         contextMenu: $('contextMenu'),
         contextStats: $('contextStats'),
         statsPanel: $('statsPanel'),
@@ -44,6 +46,8 @@
         statId: $('statId'),
         statPath: $('statPath'),
         statResolution: $('statResolution'),
+        statVideoBitrate: $('statVideoBitrate'),
+        statAudioBitrate: $('statAudioBitrate'),
         statDuration: $('statDuration'),
         statTime: $('statTime'),
         statBuffered: $('statBuffered'),
@@ -74,6 +78,15 @@
 
     const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
     const CHECK_SVG = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+    const AUTOPLAY_STORAGE_KEY = 'wednesxuan-video-autoplay';
+
+    function readAutoplayPreference() {
+        try {
+            return localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1';
+        } catch {
+            return false;
+        }
+    }
 
     const state = {
         info: null,
@@ -81,6 +94,9 @@
         activeQuality: 0,
         rate: 1,
         ready: false,
+        started: false,
+        loading: false,
+        autoplay: readAutoplayPreference(),
         seeking: false,
         pendingSeek: null,
         bufferedRatio: 0,
@@ -144,6 +160,14 @@
         return '未知来源';
     }
 
+    function formatBitrate(value) {
+        const bitsPerSecond = Number(value);
+
+        if (!Number.isFinite(bitsPerSecond) || bitsPerSecond <= 0) return '—';
+        if (bitsPerSecond >= 1000000) return `${(bitsPerSecond / 1000000).toFixed(2)} Mbps`;
+        return `${Math.round(bitsPerSecond / 1000)} kbps`;
+    }
+
     function resolveQualities(info) {
         const list = [];
 
@@ -156,7 +180,12 @@
                 const label = typeof item.label === 'string' && item.label.trim()
                     ? item.label.trim()
                     : `清晰度 ${index + 1}`;
-                list.push({ label, src });
+                list.push({
+                    label,
+                    src,
+                    videoBitrate: item.videoBitrate,
+                    audioBitrate: item.audioBitrate
+                });
             });
         }
 
@@ -201,8 +230,6 @@
             els.descriptionBlock.hidden = false;
         }
 
-        els.infoFileLink.href = infoUrl.href;
-        els.infoFileLink.textContent = `video/${videoId}/info.json`;
     }
 
     function renderSpeedMenu() {
@@ -223,6 +250,22 @@
         `).join('');
 
         els.qualityMenu.innerHTML = `<p class="menu-title">清晰度</p>${rows}`;
+    }
+
+    function syncAutoplayToggle() {
+        els.autoplayToggle.setAttribute('aria-checked', String(state.autoplay));
+    }
+
+    function setAutoplay(enabled) {
+        state.autoplay = Boolean(enabled);
+
+        try {
+            localStorage.setItem(AUTOPLAY_STORAGE_KEY, state.autoplay ? '1' : '0');
+        } catch {
+            /* 无法写入本地存储时仅在当前页面生效 */
+        }
+
+        syncAutoplayToggle();
     }
 
     function getBufferedEnd() {
@@ -286,11 +329,12 @@
         const video = els.video;
         const total = Number.isFinite(video.duration) ? video.duration : 0;
         const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const activeQuality = state.qualities[state.activeQuality] || {};
 
         els.statId.textContent = videoId || '—';
 
         try {
-            const source = video.currentSrc || video.src;
+            const source = video.currentSrc || video.src || activeQuality.src;
             els.statPath.textContent = source ? new URL(source).pathname : '—';
         } catch {
             els.statPath.textContent = '—';
@@ -299,6 +343,12 @@
         els.statResolution.textContent = video.videoWidth > 0
             ? `${video.videoWidth} × ${video.videoHeight}`
             : '未知';
+
+        const videoBitrate = activeQuality.videoBitrate ?? (state.info ? state.info.videoBitrate : undefined);
+        const audioBitrate = activeQuality.audioBitrate ?? (state.info ? state.info.audioBitrate : undefined);
+        els.statVideoBitrate.textContent = formatBitrate(videoBitrate);
+        els.statAudioBitrate.textContent = formatBitrate(audioBitrate);
+
         els.statDuration.textContent = total > 0 ? formatTime(total) : '未知';
         els.statTime.textContent = `${formatTime(current)} / ${formatTime(total)}`;
 
@@ -319,7 +369,8 @@
 
         els.statState.textContent = video.error
             ? `出错（${video.error.code}）`
-            : video.paused ? '暂停' : (video.readyState < 3 ? '缓冲中' : '播放中');
+            : !state.started ? '未加载'
+                : video.paused ? '暂停' : (video.readyState < 3 ? '缓冲中' : '播放中');
     }
 
     function showStats() {
@@ -380,16 +431,91 @@
         }
     }
 
+    function showLoading(text) {
+        state.loading = true;
+        els.playerLoadingText.textContent = text;
+        els.playerLoading.hidden = false;
+        els.player.dataset.loading = 'true';
+    }
+
+    function hideLoading() {
+        state.loading = false;
+        els.playerLoading.hidden = true;
+        els.player.dataset.loading = 'false';
+    }
+
     function showPlayerError(title, detail) {
         state.ready = false;
         clearTimeout(state.hideTimer);
         els.player.dataset.ready = 'false';
         els.player.dataset.playing = 'false';
         els.player.classList.remove('controls-hidden');
-        els.playerLoading.hidden = true;
+        hideLoading();
         els.playerMessageTitle.textContent = title;
         els.playerMessageDetail.textContent = detail;
         els.playerMessage.hidden = false;
+    }
+
+    function returnToPoster() {
+        const video = els.video;
+
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+
+        state.started = false;
+        state.seeking = false;
+        state.pendingSeek = null;
+        hideLoading();
+        els.player.dataset.playing = 'false';
+        els.playerMessage.hidden = true;
+        els.playToggle.setAttribute('aria-label', '播放');
+        els.seek.disabled = true;
+        els.seek.value = '0';
+        els.seek.style.setProperty('--progress', '0%');
+        els.seek.style.setProperty('--buffered', '0%');
+        updateTimeUI();
+        wakeControls();
+    }
+
+    function playVideo() {
+        const playPromise = els.video.play();
+
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(error => {
+                if (error && error.name === 'AbortError') return;
+
+                if (error && error.name === 'NotAllowedError') {
+                    returnToPoster();
+                    return;
+                }
+
+                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。');
+            });
+        }
+    }
+
+    function startPlayback() {
+        if (!state.ready) return;
+        const video = els.video;
+
+        if (!state.started) {
+            const quality = state.qualities[state.activeQuality];
+            if (!quality) return;
+
+            state.started = true;
+            showLoading('正在加载视频…');
+            video.preload = 'auto';
+            video.src = quality.src;
+            video.load();
+        }
+
+        if (video.ended) {
+            try { video.currentTime = 0; } catch { /* 忽略无法定位的情况 */ }
+        }
+
+        playVideo();
+        wakeControls();
     }
 
     function togglePlay() {
@@ -397,14 +523,13 @@
 
         const video = els.video;
 
-        if (video.paused || video.ended) {
-            if (video.ended) {
-                try { video.currentTime = 0; } catch { /* 忽略无法定位的情况 */ }
-            }
+        if (!state.started) {
+            startPlayback();
+            return;
+        }
 
-            video.play().catch(() => {
-                showPlayerError('播放失败', '浏览器未能开始播放，请检查视频格式或地址。');
-            });
+        if (video.paused || video.ended) {
+            startPlayback();
         } else {
             video.pause();
         }
@@ -470,6 +595,8 @@
         els.qualityLabel.textContent = next.label;
         renderQualityMenu();
 
+        if (!state.started) return;
+
         video.addEventListener('loadedmetadata', () => {
             try {
                 video.currentTime = Math.min(resumeTime, video.duration || resumeTime);
@@ -480,6 +607,7 @@
             if (wasPlaying) video.play().catch(() => {});
         }, { once: true });
 
+        showLoading('正在加载视频…');
         video.src = next.src;
         video.load();
         wakeControls();
@@ -499,19 +627,19 @@
         state.activeQuality = 0;
         els.qualityLabel.textContent = state.qualities[0].label;
         renderQualityMenu();
-        els.video.src = state.qualities[0].src;
-        els.video.load();
-    }
 
-    function renderRawInfo(info) {
-        const raw = document.getElementById('rawInfo');
-        if (!raw) return;
+        state.ready = true;
+        els.player.dataset.ready = 'true';
+        els.playerMessage.hidden = true;
+        hideLoading();
+        updateTimeUI();
 
-        raw.textContent = JSON.stringify(info, null, 4);
+        if (state.autoplay) startPlayback();
     }
 
     async function boot() {
         renderSpeedMenu();
+        syncAutoplayToggle();
 
         if (!videoId) {
             els.videoTitle.textContent = '未指定视频';
@@ -533,7 +661,6 @@
 
             state.info = info;
             renderInfo(info);
-            renderRawInfo(info);
             setupVideo(info);
         } catch (error) {
             els.videoTitle.textContent = '读取视频信息失败';
@@ -552,10 +679,6 @@
     // 视频元素事件
     // ---------------------------------------------------------
     els.video.addEventListener('loadedmetadata', () => {
-        state.ready = true;
-        els.player.dataset.ready = 'true';
-        els.playerLoading.hidden = true;
-        els.playerMessage.hidden = true;
         els.seek.disabled = false;
         els.video.playbackRate = state.rate;
         updateTimeUI();
@@ -587,16 +710,15 @@
 
     els.video.addEventListener('waiting', () => {
         if (!state.ready || els.video.paused) return;
-        els.playerLoadingText.textContent = '正在缓冲…';
-        els.playerLoading.hidden = false;
+        showLoading('正在缓冲…');
     });
 
     els.video.addEventListener('playing', () => {
-        els.playerLoading.hidden = true;
+        hideLoading();
     });
 
     els.video.addEventListener('canplay', () => {
-        if (state.ready) els.playerLoading.hidden = true;
+        if (state.ready) hideLoading();
     });
 
     els.video.addEventListener('error', () => {
@@ -687,6 +809,17 @@
 
     els.qualityToggle.addEventListener('click', () => {
         toggleMenu(els.qualityMenu, els.qualityToggle);
+        wakeControls();
+    });
+
+    els.settingsToggle.addEventListener('click', () => {
+        toggleMenu(els.settingsMenu, els.settingsToggle);
+        wakeControls();
+    });
+
+    els.autoplayToggle.addEventListener('click', () => {
+        setAutoplay(!state.autoplay);
+        closeMenus();
         wakeControls();
     });
 
