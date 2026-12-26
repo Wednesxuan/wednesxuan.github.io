@@ -1022,8 +1022,9 @@
 
         const entry = { status: 'loading', videoBitrate: null, audioBitrate: null };
         bitrateCache.set(quality.src, entry);
+        const probeSrc = quality.mirrorSrc || quality.src;
 
-        detectMp4Bitrates(quality.src).then(result => {
+        detectMp4Bitrates(probeSrc).then(result => {
             entry.status = 'ready';
             entry.videoBitrate = result.videoBitrate;
             entry.audioBitrate = result.audioBitrate;
