@@ -140,6 +140,15 @@
         })[character]);
     }
 
+    function formatQualityLabel(label, fps) {
+        const value = Number(fps);
+        if (!Number.isFinite(value) || value <= 30) return label;
+        if (/(?:帧|fps)/i.test(label)) return label;
+        const suffix = String(Math.round(value));
+        if (label.endsWith(suffix)) return label;
+        return `${label}${suffix}`;
+    }
+
     function formatTime(value) {
         if (!Number.isFinite(value) || value <= 0) return '0:00';
 
@@ -610,13 +619,15 @@
                 const raw = item.video ?? item.url ?? item.value ?? item.src;
                 const src = resolveUrl(raw);
                 if (!src) return;
-                const label = typeof item.label === 'string' && item.label.trim()
+                const rawLabel = typeof item.label === 'string' && item.label.trim()
                     ? item.label.trim()
                     : `清晰度 ${index + 1}`;
+                const label = formatQualityLabel(rawLabel, item.fps ?? item.FPS);
                 list.push({
                     label,
                     src,
                     source: item.source,
+                    fps: Number(item.fps ?? item.FPS) || undefined,
                     codec: item.codec,
                     videoBitrate: item.videoBitrate,
                     audioBitrate: item.audioBitrate
@@ -798,9 +809,10 @@
         const items = rawItems.map((item, index) => {
             const src = resolveUrl(item?.url ?? item?.src ?? item?.video);
             if (!src) return null;
-            const label = typeof item.label === 'string' && item.label.trim()
+            const rawLabel = typeof item.label === 'string' && item.label.trim()
                 ? item.label.trim()
                 : `清晰度 ${index + 1}`;
+            const label = formatQualityLabel(rawLabel, item.fps ?? item.FPS);
             return {
                 ...item,
                 label,

@@ -292,12 +292,13 @@ export async function getDouyinQualityList(awemeId) {
         const rate = Number(item.bit_rate);
         const gear = typeof item.gear_name === 'string' ? item.gear_name : '';
         const codec = item.is_h265 ? 'HEVC' : 'AVC';
+        const fps = Number(item.FPS);
         if (!height || !gear) continue;
         const gearLevel = Number((gear.match(/_(\d{3,4})_/) || [])[1]) || height;
 
         const previous = heights.get(height);
         if (!previous || rate > previous.rate) {
-            heights.set(height, { height, width, rate, gear, quality: gearLevel, codec });
+            heights.set(height, { height, width, rate, gear, quality: gearLevel, codec, fps: Number.isFinite(fps) ? fps : undefined });
         }
     }
 
@@ -307,7 +308,8 @@ export async function getDouyinQualityList(awemeId) {
             label: item.quality >= 2160 ? '4K' : `${item.quality}P`,
             url: `/api/douyin-video?aweme_id=${encodeURIComponent(awemeId)}&gear=${encodeURIComponent(item.gear)}`,
             source: 'douyin',
-            codec: item.codec
+            codec: item.codec,
+            fps: item.fps
         }));
 
     let original = { available: false };
