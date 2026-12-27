@@ -257,7 +257,7 @@
         if (role === 'direct' && !state.usingMirror && quality.mirrorSrc) {
             return {
                 kind: 'mirror',
-                message: `${currentName} 5 秒内没有正常播放`,
+                message: `${currentName} 10 秒内没有正常播放`,
                 buttonText: '切换到 gh-proxy 镜像'
             };
         }
@@ -269,7 +269,7 @@
                 return {
                     kind: 'source',
                     sourceIndex: index,
-                    message: `${currentName} 5 秒内没有正常播放`,
+                    message: `${currentName} 10 秒内没有正常播放`,
                     buttonText: `切换到 ${getSourceLabel(state.sources[index].source)}`
                 };
             }
@@ -304,7 +304,7 @@
                 : '';
             showSourceFallbackPrompt({
                 kind: 'timeout',
-                message: `${sourceText}5 秒内没有正常播放，仍在继续加载…`
+                message: `${sourceText}10 秒内没有正常播放，仍在继续加载…`
             });
             return;
         }
@@ -323,8 +323,8 @@
             const sourceText = quality
                 ? `当前来源：${getSourceBadge(quality.source)} ${quality.label}。`
                 : '';
-            handleSourceFailure('视频加载超时', `当前来源 5 秒内没有正常播放。${sourceText}`, '106', true);
-        }, 5000);
+            handleSourceFailure('视频加载超时', `当前来源 10 秒内没有正常播放。${sourceText}`, '106', true);
+        }, 10000);
     }
 
     function runSourceFallback() {
