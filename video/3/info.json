@@ -1,23 +1,16 @@
 {
-    "title": "WednesMusicArchive（单外链）",
+    "title": "WMA（单外链）",
     "description": "最后一个测试视频，以下是这个视频所属的歌曲信息\n曲名：デビルじゃないもん\n音乐：DECO*27、ピノキオピー\n演唱：初音ミク",
     "publishedAt": "2026-12-26T22:01:27+08:00",
-    "source": "bilibili / Douyin",
+    "source": "Douyin",
     "qualityDiscovery": {
-        "bilibili": "/api/bilibili-video?bvid=BV1nrx4z8EZB&cid=37840683891&list=1",
         "douyin": "/api/douyin-qualities?aweme_id=7632964455449595136"
     },
     "sourceLinks": {
-        "bilibili": "https://www.bilibili.com/video/BV1nrx4z8EZB/?p=24",
         "Douyin": "https://www.douyin.com/video/7632964455449595136"
     },
     "cover": "https://i1.hdslb.com/bfs/archive/58a657d0b3e8fad2c791a28f07884ecdd541249f.jpg",
     "qualities": [
-        {
-            "label": "720P",
-            "source": "bilibili",
-            "url": "/api/bilibili-video?bvid=BV1nrx4z8EZB&cid=37840683891&qn=64"
-        },
         {
             "label": "1080P60",
             "source": "douyin",
