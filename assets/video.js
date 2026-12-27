@@ -863,6 +863,34 @@
         els.qualityLabel.textContent = state.qualities[state.activeQuality]?.label || '';
     }
 
+    async function fetchBilibiliQualitiesFromBugPk(link, discoveryEndpoint) {
+        const response = await fetch(`https://api.bugpk.com/api/bilibili?url=${encodeURIComponent(link)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`BugPk API HTTP ${response.status}`);
+        const payload = await response.json();
+        if (Number(payload?.code) !== 200) throw new Error('BugPk API 解析失败');
+
+        const data = payload.data || {};
+        const page = Number(new URL(link).searchParams.get('p')) || 1;
+        let directUrl = '';
+        if (Array.isArray(data.videos) && data.videos.length) {
+            const selected = data.videos.find(video => Number(video?.index) === page);
+            directUrl = selected?.url || '';
+        } else {
+            directUrl = data.url || '';
+        }
+        if (typeof directUrl !== 'string' || !directUrl) throw new Error('BugPk API 没有返回当前分 P 地址');
+
+        let probeSrc = '';
+        try {
+            const probe = new URL(resolveUrl(discoveryEndpoint));
+            probe.searchParams.delete('list');
+            probe.searchParams.set('qn', '64');
+            probeSrc = probe.href;
+        } catch { /* 探测地址失败只影响码率显示 */ }
+
+        return [{ label: '720P', url: directUrl, source: 'bilibili', directSrc: directUrl, probeSrc }];
+    }
+
     async function refreshDiscoveredQualities(info) {
         const discovery = info && typeof info.qualityDiscovery === 'object' && info.qualityDiscovery;
         if (!discovery) return;
@@ -871,6 +899,14 @@
         if (!entries.length) return;
 
         const results = await Promise.all(entries.map(async ([sourceKey, endpoint]) => {
+            if (String(sourceKey).toLowerCase() === 'bilibili') {
+                const link = info?.sourceLinks?.bilibili;
+                if (typeof link === 'string' && link.trim()) {
+                    try {
+                        return { sourceKey, qualities: await fetchBilibiliQualitiesFromBugPk(link, endpoint) };
+                    } catch { /* 直接请求失败时回退到 CF Function */ }
+                }
+            }
             try {
                 const response = await fetch(resolveUrl(endpoint), { cache: 'no-store' });
                 if (!response.ok) return null;
