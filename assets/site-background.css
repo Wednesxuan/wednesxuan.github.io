@@ -1,0 +1,51 @@
+:root {
+    color-scheme: light dark;
+    --site-background-image: url("page-bg-light.webp");
+    --site-background-tint: rgba(255, 251, 254, .68);
+    --site-background-fallback: #FFFBFE;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --site-background-image: url("page-bg-dark.webp");
+        --site-background-tint: rgba(20, 18, 24, .58);
+        --site-background-fallback: #141218;
+    }
+}
+
+html {
+    background: var(--site-background-fallback);
+}
+
+body {
+    position: relative;
+    isolation: isolate;
+    background-color: var(--site-background-fallback);
+    background-image: none;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    top: -20px;
+    right: -20px;
+    bottom: -20px;
+    left: -20px;
+    z-index: -2;
+    background: var(--site-background-image) center / cover no-repeat;
+    filter: blur(10px);
+    -webkit-filter: blur(10px);
+    pointer-events: none;
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: -1;
+    background: var(--site-background-tint);
+    pointer-events: none;
+}
