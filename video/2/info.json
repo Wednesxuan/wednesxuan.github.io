@@ -2,11 +2,13 @@
     "title": "多来源测试",
     "description": "测试用途，真的没什么意义",
     "publishedAt": "2026-12-26T19:32:29+08:00",
-    "source": "GitHub / Douyin",
+    "source": "GitHub / bilibili / Douyin",
     "qualityDiscovery": {
+        "bilibili": "/api/bilibili-video?bvid=BV1AEWszDE8i&cid=33178061834&list=1",
         "douyin": "/api/douyin-qualities?aweme_id=7562454328633363738"
     },
     "sourceLinks": {
+        "bilibili": "https://www.bilibili.com/video/BV1AEWszDE8i/",
         "Douyin": "https://www.douyin.com/video/7562454328633363738"
     },
     "cover": "https://i1.hdslb.com/bfs/archive/d7ad820a95535438278502c394407d893aa9c38a.jpg",
@@ -20,6 +22,11 @@
             "label": "144P",
             "source": 0,
             "url": "video-144p.mp4"
+        },
+        {
+            "label": "720P",
+            "source": "bilibili",
+            "url": "/api/bilibili-video?bvid=BV1AEWszDE8i&cid=33178061834&qn=64"
         },
         {
             "label": "720P",
