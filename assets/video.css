@@ -806,6 +806,41 @@ button {
     visibility: visible;
 }
 
+/* 播放器内的分 P 选集 */
+.player-menu.parts-menu {
+    width: min(300px, calc(100vw - 32px));
+    max-height: min(52vh, 360px);
+    padding: 6px;
+}
+
+.parts-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 10px 6px;
+}
+
+.parts-menu-count {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.parts-menu-item {
+    align-items: flex-start;
+    white-space: normal;
+    line-height: 1.45;
+}
+
+.parts-menu-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.parts-menu-item .menu-check {
+    margin-top: 2px;
+}
+
 /* 播放器设置面板 */
 .settings-menu {
     width: 272px;
@@ -1386,6 +1421,157 @@ button {
     line-height: 1.65;
     white-space: pre-wrap;
     word-break: break-word;
+}
+
+/* =========================================================
+   多 P 视频选集
+   ========================================================= */
+.watch-layout {
+    min-width: 0;
+}
+
+.parts-panel {
+    min-width: 0;
+    margin-top: 12px;
+}
+
+.parts-panel-head {
+    display: none;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.parts-panel-title {
+    margin: 0;
+    color: var(--on-surface);
+    font-size: .88rem;
+    font-weight: 750;
+}
+
+.parts-panel-count {
+    color: var(--on-surface-variant);
+    font-size: .72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.parts-list {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 2px 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+}
+
+.part-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    max-width: min(72vw, 320px);
+    min-height: 42px;
+    padding: 9px 13px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: var(--on-surface);
+    background: var(--surface-container-high);
+    font: inherit;
+    font-size: .82rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+}
+
+.part-chip:hover {
+    background: var(--surface-container-highest);
+}
+
+.part-chip:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.part-chip[aria-current="true"] {
+    color: var(--on-primary-container);
+    background: var(--primary-container);
+    font-weight: 700;
+}
+
+.part-chip-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.part-chip-duration {
+    flex: 0 0 auto;
+    color: inherit;
+    font-size: .7rem;
+    font-variant-numeric: tabular-nums;
+    opacity: .66;
+}
+
+@media (min-width: 960px) {
+    .watch-layout.has-parts {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(232px, 24vw, 300px);
+        gap: 16px;
+        align-items: start;
+    }
+
+    .parts-panel {
+        display: flex;
+        flex-direction: column;
+        max-height: min(60vh, 460px);
+        margin-top: 0;
+        padding: 12px 10px 10px;
+        border: 1px solid color-mix(in srgb, var(--outline-variant) 72%, transparent);
+        border-radius: 16px;
+        background: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
+        position: sticky;
+        top: 80px;
+    }
+
+    .parts-panel-head {
+        display: flex;
+        padding: 2px 5px 10px;
+        border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 70%, transparent);
+    }
+
+    .parts-list {
+        flex-direction: column;
+        gap: 2px;
+        margin-top: 6px;
+        padding: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .part-chip {
+        width: 100%;
+        max-width: none;
+        min-height: 38px;
+        padding: 8px 10px;
+        border-radius: 9px;
+        background: transparent;
+        font-size: .8rem;
+    }
+
+    .part-chip:hover {
+        background: var(--surface-container-high);
+    }
+
+    .part-chip[aria-current="true"] {
+        background: var(--secondary-container);
+        color: var(--on-secondary-container);
+    }
+
+    .part-chip-title {
+        flex: 1;
+    }
 }
 
 /* =========================================================

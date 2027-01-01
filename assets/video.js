@@ -21,6 +21,9 @@
         qualityToggle: $('qualityToggle'),
         qualityLabel: $('qualityLabel'),
         qualityMenu: $('qualityMenu'),
+        partsAnchor: $('partsAnchor'),
+        partsToggle: $('partsToggle'),
+        partsMenu: $('partsMenu'),
         sourceOptions: $('sourceOptions'),
         settingsToggle: $('settingsToggle'),
         settingsMenu: $('settingsMenu'),
@@ -45,6 +48,10 @@
         sourceText: $('sourceText'),
         descriptionBlock: $('descriptionBlock'),
         videoDescription: $('videoDescription'),
+        watchLayout: $('watchLayout'),
+        partsPanel: $('partsPanel'),
+        partsCount: $('partsCount'),
+        partsList: $('partsList'),
         contextMenu: $('contextMenu'),
         contextShortcuts: $('contextShortcuts'),
         contextHistory: $('contextHistory'),
@@ -68,11 +75,13 @@
 
     const hashParams = new URLSearchParams(location.hash.slice(1));
     const hashVideoId = (hashParams.get('video') || '').trim();
+    const queryVid = (new URLSearchParams(location.search).get('vid') || '').trim();
     const pathParts = location.pathname.split('/').filter(Boolean);
     const lastPathPart = decodeURIComponent(pathParts[pathParts.length - 1] || '');
     const pathMatch = lastPathPart.match(/^(\d+)(?:\.html)?$/);
     const pathVideoId = pathMatch ? pathMatch[1] : '';
     const videoId = (hashVideoId || pathVideoId).trim();
+    const requestedVid = (queryVid || (hashParams.get('vid') || '').trim()).trim();
 
     const pageDir = new URL('./', location.href);
     if (pathVideoId && !hashVideoId) {
@@ -145,7 +154,10 @@
         usingMirror: false,
         progressRaf: 0,
         coverPoster: '',
-        seekPosterActive: false
+        seekPosterActive: false,
+        collectionInfo: null,
+        parts: [],
+        activeVid: ''
     };
 
     const bitrateCache = new Map();
@@ -772,6 +784,115 @@
 
     }
 
+    function normalizeParts(info) {
+        if (!Array.isArray(info?.parts)) return [];
+
+        const parts = [];
+        const seen = new Set();
+        for (const entry of info.parts) {
+            const data = entry && typeof entry === 'object' ? { ...entry } : { vid: entry };
+            const vid = String(data.vid ?? '').trim();
+            if (!/^\d+$/.test(vid) || seen.has(vid)) continue;
+
+            seen.add(vid);
+            const title = typeof data.title === 'string' && data.title.trim()
+                ? data.title.trim()
+                : `第${parts.length + 1}P`;
+            parts.push({ ...data, vid, title });
+        }
+        return parts;
+    }
+
+    function mergePartInfo(info, part) {
+        if (!part) return info;
+
+        return {
+            ...info,
+            ...part,
+            title: info.title,
+            parts: info.parts
+        };
+    }
+
+    function updatePartUrl(vid) {
+        try {
+            const url = new URL(location.href);
+            if (hashVideoId) {
+                const params = new URLSearchParams(url.hash.slice(1));
+                params.set('video', videoId);
+                if (vid === videoId) params.delete('vid');
+                else params.set('vid', vid);
+                url.hash = params.toString();
+            } else if (vid === videoId) {
+                url.searchParams.delete('vid');
+            } else {
+                url.searchParams.set('vid', vid);
+            }
+            history.replaceState(null, '', url.href);
+        } catch { /* 地址栏不可修改时不影响播放 */ }
+    }
+
+    function renderPartsUI() {
+        const parts = state.parts;
+        const multiple = parts.length > 1;
+        els.watchLayout.classList.toggle('has-parts', multiple);
+        els.partsPanel.hidden = !multiple;
+        els.partsAnchor.hidden = !multiple;
+
+        if (!multiple) {
+            els.partsList.innerHTML = '';
+            els.partsMenu.innerHTML = '';
+            return;
+        }
+
+        const activeIndex = Math.max(0, parts.findIndex(part => part.vid === state.activeVid));
+        const countText = `${activeIndex + 1}/${parts.length}`;
+        els.partsCount.textContent = `(${countText})`;
+
+        els.partsList.innerHTML = parts.map((part, index) => {
+            const duration = Number(part.duration);
+            const durationText = Number.isFinite(duration) && duration > 0 ? formatTime(duration) : '';
+            const current = part.vid === state.activeVid ? ' aria-current="true"' : '';
+            return `
+                <button class="part-chip" type="button" data-part-vid="${escapeHTML(part.vid)}" title="第${index + 1}P：${escapeHTML(part.title)}"${current}>
+                    <span class="part-chip-title">${escapeHTML(part.title)}</span>
+                    ${durationText ? `<span class="part-chip-duration">${escapeHTML(durationText)}</span>` : ''}
+                </button>
+            `;
+        }).join('');
+
+        els.partsMenu.innerHTML = `
+            <p class="menu-title parts-menu-head"><span>视频选集</span><span class="parts-menu-count">(${countText})</span></p>
+            ${parts.map(part => `
+                <button class="menu-item parts-menu-item" type="button" role="menuitemradio" data-part-vid="${escapeHTML(part.vid)}" aria-checked="${part.vid === state.activeVid}">
+                    <span class="parts-menu-title">${escapeHTML(part.title)}</span>${CHECK_SVG}
+                </button>
+            `).join('')}
+        `;
+    }
+
+    async function switchPart(vid) {
+        const info = state.collectionInfo;
+        const part = state.parts.find(item => item.vid === vid);
+        if (!info || !part) return;
+
+        closeMenus();
+        if (vid === state.activeVid) return;
+
+        const wasPlaying = state.started && !els.video.paused && !els.video.ended;
+        const nextInfo = mergePartInfo(info, part);
+        returnToPoster();
+        state.activeVid = vid;
+        state.info = nextInfo;
+        updatePartUrl(vid);
+        renderInfo(state.info);
+        renderPartsUI();
+
+        await setupVideo(nextInfo);
+        if (state.info !== nextInfo) return;
+        if (wasPlaying && !state.started) startPlayback();
+    }
+
     function renderSpeedMenu() {
         const rows = SPEEDS.map(speed => `
             <button class="menu-item" type="button" role="menuitemradio" data-speed="${speed}" aria-checked="${speed === state.rate}">
@@ -959,6 +1080,7 @@
             }
         }));
 
+        if (state.info !== info) return;
         for (const result of results) {
             if (result) applyDiscoveredQualities(result.sourceKey, result.qualities);
         }
@@ -1121,7 +1243,7 @@
         const total = Number.isFinite(video.duration) ? video.duration : 0;
         const activeQuality = state.qualities[state.activeQuality] || {};
 
-        els.statId.textContent = videoId || '—';
+        els.statId.textContent = state.activeVid || videoId || '—';
         const sourceLabel = activeQuality.source ?? state.info?.source;
         els.statSource.textContent = sourceLabel == null || sourceLabel === '' ? '—' : getSourceBadge(sourceLabel);
 
@@ -2342,6 +2464,7 @@
         renderQualityMenu();
 
         if (info.awaitQualityDiscovery) await refreshDiscoveredQualities(info);
+        if (state.info !== info) return;
 
         state.ready = true;
         els.player.dataset.ready = 'true';
@@ -2378,9 +2501,15 @@
                 throw new Error('info.json 的内容不是对象');
             }
 
-            state.info = info;
+            state.collectionInfo = info;
+            state.parts = normalizeParts(info);
+            const activePart = state.parts.find(part => part.vid === requestedVid) || state.parts[0] || null;
+            state.activeVid = activePart ? activePart.vid : videoId;
+            state.info = activePart ? mergePartInfo(info, activePart) : info;
             renderInfo(info);
-            await setupVideo(info);
+            renderPartsUI();
+            if (requestedVid && activePart && activePart.vid !== requestedVid) updatePartUrl(activePart.vid);
+            await setupVideo(state.info);
         } catch (error) {
             els.videoTitle.textContent = '读取视频信息失败';
 
@@ -2558,6 +2687,11 @@
         wakeControls();
     });
 
+    els.partsToggle.addEventListener('click', () => {
+        toggleMenu(els.partsMenu, els.partsToggle);
+        wakeControls();
+    });
+
     els.settingsToggle.addEventListener('click', () => {
         toggleMenu(els.settingsMenu, els.settingsToggle);
         wakeControls();
@@ -2590,6 +2724,18 @@
 
         switchQuality(Number(button.dataset.quality));
         wakeControls();
+    });
+
+    els.partsMenu.addEventListener('click', event => {
+        const button = event.target.closest('button[data-part-vid]');
+        if (!button) return;
+        switchPart(button.dataset.partVid);
+    });
+
+    els.partsList.addEventListener('click', event => {
+        const button = event.target.closest('button[data-part-vid]');
+        if (!button) return;
+        switchPart(button.dataset.partVid);
     });
 
     els.sourceOptions.addEventListener('click', event => {
@@ -2683,7 +2829,8 @@
 
     window.addEventListener('hashchange', () => {
         const nextId = (new URLSearchParams(location.hash.slice(1)).get('video') || '').trim();
-        if (nextId !== videoId) location.reload();
+        const nextVid = (new URLSearchParams(location.hash.slice(1)).get('vid') || '').trim();
+        if (nextId !== videoId || (nextVid && nextVid !== state.activeVid)) location.reload();
     });
 
     setupPlayerVersion();

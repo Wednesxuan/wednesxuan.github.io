@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#6750A4">
 <meta name="referrer" content="no-referrer">
 <title>视频 · Wednesxuan 的小网站</title>
-<link rel="stylesheet" href="../assets/video.css?v=2.3.1.0">
+<link rel="stylesheet" href="../assets/video.css?v=2.3.2.0">
 <link rel="stylesheet" href="/assets/site-background.css">
 </head>
 
@@ -37,6 +37,7 @@
                 <span class="meta-item" id="sourceChip" hidden><strong>来源</strong><span id="sourceText"></span></span>
             </div>
         </header>
+        <div class="watch-layout" id="watchLayout">
         <div class="player" id="player" data-ready="false" data-started="false" data-playing="false" data-loading="false" tabindex="0" aria-label="视频播放器">
             <video id="video" playsinline preload="none" referrerpolicy="no-referrer"></video>
 
@@ -93,6 +94,13 @@
                             <span id="qualityLabel">原画</span>
                         </button>
                         <div class="player-menu" id="qualityMenu" role="menu" aria-label="视频清晰度" hidden></div>
+                    </div>
+
+                    <div class="menu-anchor" id="partsAnchor" hidden>
+                        <button class="text-control" id="partsToggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="partsMenu">
+                            <span>选集</span>
+                        </button>
+                        <div class="player-menu parts-menu" id="partsMenu" role="menu" aria-label="视频选集" hidden></div>
                     </div>
 
                     <div class="menu-anchor">
@@ -186,6 +194,15 @@
             </aside>
         </div>
 
+        <aside class="parts-panel" id="partsPanel" aria-label="视频选集" hidden>
+            <div class="parts-panel-head">
+                <h2 class="parts-panel-title">视频选集</h2>
+                <span class="parts-panel-count" id="partsCount"></span>
+            </div>
+            <div class="parts-list" id="partsList" role="group" aria-label="分 P 列表"></div>
+        </aside>
+        </div>
+
         <hr class="info-rule">
 
         <section class="description-block" id="descriptionBlock" hidden>
@@ -196,8 +213,8 @@
     </article>
 </main>
 
-<script src="../assets/player-history.js?v=2.3.1.0"></script>
-<script src="../assets/video.js?v=2.3.1.0"></script>
+<script src="../assets/player-history.js?v=2.3.2.0"></script>
+<script src="../assets/video.js?v=2.3.2.0"></script>
 
 </body>
 </html>
