@@ -60,6 +60,7 @@
         statResolution: $('statResolution'),
         statVideoBitrate: $('statVideoBitrate'),
         statAudioBitrate: $('statAudioBitrate'),
+        statLoadSpeed: $('statLoadSpeed'),
         statBuffered: $('statBuffered'),
         statFrames: $('statFrames'),
         statState: $('statState')
@@ -91,6 +92,7 @@
     const LOOP_STORAGE_KEY = 'wednesxuan-video-loop';
     const SEEK_MAX = 10000;
     const MSE_CHUNK_SIZE = 4 * 1024 * 1024;
+    const MSE_SEEK_CHUNK_SIZE = 1024 * 1024;
     const MSE_TAIL_PROBE_SIZE = 256 * 1024;
     const MSE_BUFFER_AHEAD = 25;
     const MSE_MODULE_SOURCES = {
@@ -152,7 +154,11 @@
         mediaSource: null,
         objectUrl: '',
         abortController: null,
-        file: null
+        file: null,
+        downloading: false,
+        downloadStartedAt: 0,
+        downloadSamples: [],
+        bootstrap: null
     };
     let mseModulesPromise = null;
 
@@ -1160,6 +1166,8 @@
         els.statBuffered.textContent = total > 0
             ? formatBufferedAhead(bufferedAhead)
             : '—';
+        const loadSpeed = getMseDownloadSpeed();
+        els.statLoadSpeed.textContent = loadSpeed === null ? '—' : `${loadSpeed.toFixed(2)} MB/s`;
 
         if (typeof video.getVideoPlaybackQuality === 'function') {
             const quality = video.getVideoPlaybackQuality();
@@ -1203,7 +1211,7 @@
         ensureBitrateDetection();
         updateStats();
         clearInterval(state.statsTimer);
-        state.statsTimer = window.setInterval(updateStats, 250);
+        state.statsTimer = window.setInterval(updateStats, 1000);
         wakeControls();
     }
 
@@ -1502,6 +1510,9 @@
     function stopMsePlayback() {
         mseState.token += 1;
         mseState.active = false;
+        mseState.downloading = false;
+        mseState.downloadStartedAt = 0;
+        mseState.downloadSamples = [];
         mseState.mediaSource = null;
 
         if (mseState.abortController) {
@@ -1575,6 +1586,72 @@
         };
     }
 
+    function recordMseDownloadBytes(bytes) {
+        if (!mseState.downloading || !(bytes > 0)) return;
+
+        const now = performance.now();
+        const samples = mseState.downloadSamples;
+        const last = samples[samples.length - 1];
+        if (last && now - last.time < 200) {
+            last.bytes += bytes;
+            last.time = now;
+        } else {
+            samples.push({ time: now, bytes });
+        }
+
+        while (samples.length && samples[0].time < now - 3000) samples.shift();
+    }
+
+    function getMseDownloadSpeed() {
+        if (!mseState.downloading) return null;
+
+        const now = performance.now();
+        const samples = mseState.downloadSamples;
+        while (samples.length && samples[0].time < now - 3000) samples.shift();
+        if (!samples.length) return 0;
+
+        let bytes = 0;
+        for (const sample of samples) bytes += sample.bytes;
+        const elapsed = Math.max(0.25, (now - Math.max(mseState.downloadStartedAt, now - 3000)) / 1000);
+        return bytes / elapsed / (1024 * 1024);
+    }
+
+    async function readMseResponseBuffer(response) {
+        if (!response.body || typeof response.body.getReader !== 'function') {
+            const buffer = await response.arrayBuffer();
+            recordMseDownloadBytes(buffer.byteLength);
+            return buffer;
+        }
+
+        const reader = response.body.getReader();
+        const chunks = [];
+        let length = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!value?.byteLength) continue;
+                chunks.push(value);
+                length += value.byteLength;
+                recordMseDownloadBytes(value.byteLength);
+            }
+        } finally {
+            try { reader.releaseLock(); } catch { /* 忽略释放失败 */ }
+        }
+
+        if (chunks.length === 1 && chunks[0].byteOffset === 0 && chunks[0].byteLength === chunks[0].buffer.byteLength) {
+            return chunks[0].buffer;
+        }
+
+        const bytes = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return bytes.buffer;
+    }
+
     function getMseRequestUrl(quality) {
         /*
          * GitHub Release 的下载地址不支持浏览器跨域请求。
@@ -1590,30 +1667,28 @@
         const modules = await loadMseModules();
         if (token !== mseState.token) return;
 
+        mseState.downloading = true;
+        mseState.downloadStartedAt = performance.now();
+        mseState.downloadSamples = [];
+
         const MP4Box = modules.mp4box;
         const MM = modules.muxer;
         const requestUrl = getMseRequestUrl(quality);
-        const firstResponse = await fetch(requestUrl, {
-            headers: { Range: `bytes=0-${MSE_CHUNK_SIZE - 1}` },
-            signal,
-            referrerPolicy: 'no-referrer'
-        });
-        rememberResolvedVideoUrl(firstResponse, requestUrl);
+        const cachedBootstrap = mseState.bootstrap?.requestUrl === requestUrl
+            ? mseState.bootstrap
+            : null;
 
-        if (firstResponse.status !== 206) {
-            throw new Error(`服务器没有按范围返回视频（HTTP ${firstResponse.status}）`);
-        }
-
-        const firstBuffer = await firstResponse.arrayBuffer();
-        if (token !== mseState.token) return;
-
-        const totalMatch = /\/(\d+)\s*$/.exec(firstResponse.headers.get('content-range') || '');
-        const totalSize = totalMatch ? Number(totalMatch[1]) : 0;
-        firstBuffer.fileStart = 0;
-
+        let metadataBuffers = [];
+        let firstBuffer = null;
+        let totalSize = 0;
         let info = null;
         let parseFailed = null;
         let file = null;
+        let offset = 0;
+        let sequentialEnd = 0;
+        let endOfFile = false;
+        let streamChunkSize = MSE_CHUNK_SIZE;
+
         function createParser() {
             file = MP4Box.createFile();
             mseState.file = file;
@@ -1621,74 +1696,110 @@
             parseFailed = null;
             file.onReady = value => { if (!info) info = value; };
             file.onError = () => { if (!parseFailed) parseFailed = new Error('MP4 解析失败'); };
-            file.appendBuffer(firstBuffer);
-        }
-        createParser();
-
-        let offset = firstBuffer.byteLength;
-        let sequentialEnd = totalSize;
-        let endOfFile = totalSize > 0 && offset >= totalSize;
-
-        /*
-         * 有些视频把 moov 放在文件末尾。先尝试只取尾部的一小块，
-         * 这样不必为了找到元数据而把整个文件顺序下载一遍。
-         */
-        if (!info && !parseFailed && totalSize - offset > MSE_TAIL_PROBE_SIZE) {
-            const tailStart = totalSize - MSE_TAIL_PROBE_SIZE;
-            const tailResponse = await fetch(requestUrl, {
-                headers: { Range: `bytes=${tailStart}-${totalSize - 1}` },
-                signal,
-                referrerPolicy: 'no-referrer'
-            });
-            if (token !== mseState.token) return;
-            if (tailResponse.status === 206) {
-                const tailChunk = await tailResponse.arrayBuffer();
-                if (token !== mseState.token) return;
-                if (tailChunk.byteLength) {
-                    tailChunk.fileStart = tailStart;
-                    file.appendBuffer(tailChunk);
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                    if (info) {
-                        sequentialEnd = tailStart;
-                        endOfFile = offset >= sequentialEnd;
-                    }
-                }
-            } else {
-                try { await tailResponse.body?.cancel(); } catch { /* 忽略 */ }
-            }
-
-            if (!info) {
-                /* 尾部不是元数据或探测窗口不够大，按原来的顺序读取方式重新开始。 */
-                createParser();
-            }
+            for (const buffer of metadataBuffers) file.appendBuffer(buffer);
         }
 
-        while (!info && !parseFailed && !endOfFile) {
-            if (token !== mseState.token) return;
-            const initRangeEnd = totalSize
-                ? Math.min(offset + MSE_CHUNK_SIZE - 1, sequentialEnd - 1)
-                : offset + MSE_CHUNK_SIZE - 1;
-            const initRequestLength = initRangeEnd - offset + 1;
-            const initResponse = await fetch(requestUrl, {
-                headers: { Range: `bytes=${offset}-${initRangeEnd}` },
-                signal,
-                referrerPolicy: 'no-referrer'
-            });
-            if (!totalSize && initResponse.status === 416) {
-                endOfFile = true;
-                break;
-            }
-            if (initResponse.status !== 206) throw new Error(`视频元数据分块返回 HTTP ${initResponse.status}`);
-            const initChunk = await initResponse.arrayBuffer();
-            if (token !== mseState.token) return;
-            if (!initChunk.byteLength) throw new Error('视频元数据分块为空');
-            const gotEndOfFile = initChunk.byteLength < initRequestLength || (totalSize > 0 && offset + initChunk.byteLength >= sequentialEnd);
-            initChunk.fileStart = offset;
-            offset += initChunk.byteLength;
-            file.appendBuffer(initChunk);
-            if (gotEndOfFile) endOfFile = true;
+        if (cachedBootstrap) {
+            /* 拖动进度条时复用已解析的 moov 和头部数据，不再重新下载 4MB 元数据。 */
+            metadataBuffers = cachedBootstrap.buffers.slice();
+            firstBuffer = metadataBuffers[0];
+            totalSize = cachedBootstrap.totalSize;
+            offset = cachedBootstrap.offset;
+            sequentialEnd = cachedBootstrap.sequentialEnd;
+            endOfFile = totalSize > 0 && offset >= sequentialEnd;
+            createParser();
             await new Promise(resolve => setTimeout(resolve, 0));
+            if (token !== mseState.token) return;
+        } else {
+            const firstResponse = await fetch(requestUrl, {
+                headers: { Range: `bytes=0-${MSE_CHUNK_SIZE - 1}` },
+                signal,
+                referrerPolicy: 'no-referrer'
+            });
+            rememberResolvedVideoUrl(firstResponse, requestUrl);
+
+            if (firstResponse.status !== 206) {
+                throw new Error(`服务器没有按范围返回视频（HTTP ${firstResponse.status}）`);
+            }
+
+            firstBuffer = await readMseResponseBuffer(firstResponse);
+            if (token !== mseState.token) return;
+
+            const totalMatch = /\/(\d+)\s*$/.exec(firstResponse.headers.get('content-range') || '');
+            totalSize = totalMatch ? Number(totalMatch[1]) : 0;
+            firstBuffer.fileStart = 0;
+            metadataBuffers = [firstBuffer];
+            createParser();
+
+            offset = firstBuffer.byteLength;
+            sequentialEnd = totalSize;
+            endOfFile = totalSize > 0 && offset >= totalSize;
+
+            /*
+             * 有些视频把 moov 放在文件末尾。先尝试只取尾部的一小块，
+             * 这样不必为了找到元数据而把整个文件顺序下载一遍。
+             */
+            if (!info && !parseFailed && totalSize - offset > MSE_TAIL_PROBE_SIZE) {
+                const tailStart = totalSize - MSE_TAIL_PROBE_SIZE;
+                const tailResponse = await fetch(requestUrl, {
+                    headers: { Range: `bytes=${tailStart}-${totalSize - 1}` },
+                    signal,
+                    referrerPolicy: 'no-referrer'
+                });
+                if (token !== mseState.token) return;
+                if (tailResponse.status === 206) {
+                    const tailChunk = await readMseResponseBuffer(tailResponse);
+                    if (token !== mseState.token) return;
+                    if (tailChunk.byteLength) {
+                        tailChunk.fileStart = tailStart;
+                        metadataBuffers.push(tailChunk);
+                        file.appendBuffer(tailChunk);
+                        await new Promise(resolve => setTimeout(resolve, 0));
+                        if (info) {
+                            sequentialEnd = tailStart;
+                            endOfFile = offset >= sequentialEnd;
+                        }
+                    }
+                } else {
+                    try { await tailResponse.body?.cancel(); } catch { /* 忽略 */ }
+                }
+
+                if (!info) {
+                    /* 尾部不是元数据或探测窗口不够大，按原来的顺序读取方式重新开始。 */
+                    metadataBuffers = [firstBuffer];
+                    createParser();
+                }
+            }
+
+            while (!info && !parseFailed && !endOfFile) {
+                if (token !== mseState.token) return;
+                const initRangeEnd = totalSize
+                    ? Math.min(offset + MSE_CHUNK_SIZE - 1, sequentialEnd - 1)
+                    : offset + MSE_CHUNK_SIZE - 1;
+                const initRequestLength = initRangeEnd - offset + 1;
+                const initResponse = await fetch(requestUrl, {
+                    headers: { Range: `bytes=${offset}-${initRangeEnd}` },
+                    signal,
+                    referrerPolicy: 'no-referrer'
+                });
+                if (!totalSize && initResponse.status === 416) {
+                    endOfFile = true;
+                    break;
+                }
+                if (initResponse.status !== 206) throw new Error(`视频元数据分块返回 HTTP ${initResponse.status}`);
+                const initChunk = await readMseResponseBuffer(initResponse);
+                if (token !== mseState.token) return;
+                if (!initChunk.byteLength) throw new Error('视频元数据分块为空');
+                const gotEndOfFile = initChunk.byteLength < initRequestLength || (totalSize > 0 && offset + initChunk.byteLength >= sequentialEnd);
+                initChunk.fileStart = offset;
+                offset += initChunk.byteLength;
+                metadataBuffers.push(initChunk);
+                file.appendBuffer(initChunk);
+                if (gotEndOfFile) endOfFile = true;
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
         }
+
         if (parseFailed) throw parseFailed;
         if (!info) {
             file.flush();
@@ -1696,6 +1807,16 @@
         }
         if (!info) throw new Error('视频中没有找到 MP4 元数据');
         if (token !== mseState.token) return;
+
+        if (!cachedBootstrap) {
+            mseState.bootstrap = {
+                requestUrl,
+                totalSize,
+                buffers: metadataBuffers,
+                offset,
+                sequentialEnd
+            };
+        }
 
         const videoTrack = info.videoTracks?.[0];
         const audioTrack = info.audioTracks?.[0] || null;
@@ -1724,7 +1845,7 @@
                 referrerPolicy: 'no-referrer'
             });
             if (response.status !== 206) throw new Error(`解码配置分块返回 HTTP ${response.status}`);
-            return new Uint8Array(await response.arrayBuffer());
+            return new Uint8Array(await readMseResponseBuffer(response));
         }
 
         const videoEntry = file.getTrackById(videoTrack.id).mdia.minf.stbl.stsd.entries[0];
@@ -1757,6 +1878,7 @@
         if (seekTime > 0) {
             offset = file.seek(seekTime, true).offset;
             endOfFile = totalSize > 0 && offset >= sequentialEnd;
+            streamChunkSize = MSE_SEEK_CHUNK_SIZE;
 
             const videoSeekSample = file.getTrackById(videoTrack.id).samples[file.getTrackById(videoTrack.id).nextSample];
             if (videoSeekSample) videoTimestampOffset = videoSeekSample.dts / videoSeekSample.timescale;
@@ -1886,8 +2008,8 @@
             }
 
             const rangeEnd = totalSize
-                ? Math.min(offset + MSE_CHUNK_SIZE - 1, sequentialEnd - 1)
-                : offset + MSE_CHUNK_SIZE - 1;
+                ? Math.min(offset + streamChunkSize - 1, sequentialEnd - 1)
+                : offset + streamChunkSize - 1;
             const requestLength = rangeEnd - offset + 1;
             const response = await fetch(requestUrl, {
                 headers: { Range: `bytes=${offset}-${rangeEnd}` },
@@ -1900,7 +2022,7 @@
             }
             if (response.status !== 206) throw new Error(`视频分块返回 HTTP ${response.status}`);
 
-            const chunk = await response.arrayBuffer();
+            const chunk = await readMseResponseBuffer(response);
             if (token !== mseState.token) return;
             if (!chunk.byteLength) throw new Error('视频分块为空');
             const gotEndOfFile = chunk.byteLength < requestLength || (totalSize > 0 && offset + chunk.byteLength >= sequentialEnd);
@@ -1909,6 +2031,7 @@
             offset += chunk.byteLength;
             file.appendBuffer(chunk);
             if (gotEndOfFile) endOfFile = true;
+            if (streamChunkSize !== MSE_CHUNK_SIZE) streamChunkSize = MSE_CHUNK_SIZE;
             await new Promise(resolve => setTimeout(resolve, 0));
         }
 
@@ -1932,16 +2055,20 @@
         mseState.abortController = controller;
         mseState.active = true;
 
-        loadMsePlayback(quality, token, controller.signal, shouldPlay, startTime).catch(error => {
-            if (token !== mseState.token || error?.name === 'AbortError') return;
-            console.error('[播放器] MSE 加载失败', error);
-            const message = String(error?.message || error || '');
-            const networkFailure = error?.name === 'TypeError' && /fetch|network|load/i.test(message);
-            const detail = networkFailure
-                ? 'MSE 组件或视频分块请求失败，请检查网络连接后重新加载。'
-                : `MSE 加载失败：${message}`;
-            failMsePlayback(token, detail, '107');
-        });
+        loadMsePlayback(quality, token, controller.signal, shouldPlay, startTime)
+            .catch(error => {
+                if (token !== mseState.token || error?.name === 'AbortError') return;
+                console.error('[播放器] MSE 加载失败', error);
+                const message = String(error?.message || error || '');
+                const networkFailure = error?.name === 'TypeError' && /fetch|network|load/i.test(message);
+                const detail = networkFailure
+                    ? 'MSE 组件或视频分块请求失败，请检查网络连接后重新加载。'
+                    : `MSE 加载失败：${message}`;
+                failMsePlayback(token, detail, '107');
+            })
+            .finally(() => {
+                if (token === mseState.token) mseState.downloading = false;
+            });
     }
 
     function startPlayback(startTime = 0) {
@@ -2015,7 +2142,6 @@
         const quality = state.qualities[state.activeQuality];
         if (state.started && quality?.loader === 'mse' && !isTimeBuffered(target)) {
             const shouldContinue = !video.paused || state.loading;
-            showLoading('正在跳转到目标位置…');
             resetBufferedUI();
             armSourceWatchdog();
             try { video.pause(); } catch { /* 忽略暂停失败 */ }
