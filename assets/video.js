@@ -143,7 +143,9 @@
         fallbackTimer: 0,
         fallbackOption: null,
         usingMirror: false,
-        progressRaf: 0
+        progressRaf: 0,
+        coverPoster: '',
+        seekPosterActive: false
     };
 
     const bitrateCache = new Map();
@@ -1363,6 +1365,7 @@
     function returnToPoster() {
         const video = els.video;
 
+        restorePrimaryPoster();
         stopMsePlayback();
         video.pause();
         video.removeAttribute('src');
@@ -1994,6 +1997,7 @@
         video.addEventListener('canplay', () => {
             if (token !== mseState.token || playRequested) return;
             playRequested = true;
+            restorePrimaryPoster();
             if (shouldPlay) playVideo();
         }, { once: true });
 
@@ -2134,6 +2138,31 @@
         return false;
     }
 
+    function holdCurrentFrameAsPoster() {
+        const video = els.video;
+        if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
+
+        try {
+            const scale = Math.min(1, 1280 / video.videoWidth);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+            const context = canvas.getContext('2d');
+            if (!context) return;
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            els.video.poster = canvas.toDataURL('image/jpeg', .82);
+            state.seekPosterActive = true;
+        } catch { /* 无法取得画面时保留原封面 */ }
+    }
+
+    function restorePrimaryPoster() {
+        if (!state.seekPosterActive) return;
+
+        state.seekPosterActive = false;
+        if (state.coverPoster) els.video.poster = state.coverPoster;
+        else els.video.removeAttribute('poster');
+    }
+
     function seekPlaybackTo(time) {
         const video = els.video;
         if (!Number.isFinite(video.duration) || video.duration <= 0) return;
@@ -2142,6 +2171,7 @@
         const quality = state.qualities[state.activeQuality];
         if (state.started && quality?.loader === 'mse' && !isTimeBuffered(target)) {
             const shouldContinue = !video.paused || state.loading;
+            holdCurrentFrameAsPoster();
             resetBufferedUI();
             armSourceWatchdog();
             try { video.pause(); } catch { /* 忽略暂停失败 */ }
@@ -2277,7 +2307,10 @@
 
     async function setupVideo(info) {
         const cover = resolveUrl(info.cover);
+        state.coverPoster = cover;
+        state.seekPosterActive = false;
         if (cover) els.video.poster = cover;
+        else els.video.removeAttribute('poster');
 
         state.qualities = resolveQualities(info);
         for (const quality of state.qualities) {
