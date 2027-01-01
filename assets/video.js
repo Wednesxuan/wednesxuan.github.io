@@ -983,14 +983,23 @@
         const video = els.video;
         const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const buffered = video.buffered;
+        let end = 0;
 
         for (let i = 0; i < buffered.length; i += 1) {
-            if (buffered.start(i) <= current && buffered.end(i) >= current) {
-                return Math.max(0, buffered.end(i) - current);
-            }
+            const start = buffered.start(i);
+            const nextEnd = buffered.end(i);
+            if (nextEnd <= current) continue;
+            if (start > (end || current) + 0.05) break;
+            if (nextEnd > end) end = nextEnd;
         }
 
-        return 0;
+        return Math.max(0, end - current);
+    }
+
+    function formatBufferedAhead(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return '0 秒';
+        if (seconds < 0.05) return '不足 0.1 秒';
+        return `${seconds.toFixed(1)} 秒`;
     }
 
     function updateBufferedUI() {
@@ -1126,7 +1135,7 @@
 
         const bufferedAhead = getBufferedAhead();
         els.statBuffered.textContent = total > 0
-            ? `${Math.max(0, Math.round(bufferedAhead))} 秒`
+            ? formatBufferedAhead(bufferedAhead)
             : '—';
 
         els.statRate.textContent = `${video.playbackRate}×`;
@@ -1174,7 +1183,7 @@
         ensureBitrateDetection();
         updateStats();
         clearInterval(state.statsTimer);
-        state.statsTimer = window.setInterval(updateStats, 500);
+        state.statsTimer = window.setInterval(updateStats, 250);
         wakeControls();
     }
 
