@@ -89,6 +89,11 @@
     const AUTOPLAY_STORAGE_KEY = 'wednesxuan-video-autoplay';
     const LOOP_STORAGE_KEY = 'wednesxuan-video-loop';
     const SEEK_MAX = 10000;
+    const MSE_CHUNK_SIZE = 4 * 1024 * 1024;
+    const MSE_BUFFER_AHEAD = 25;
+    const SCRIPT_BASE_URL = document.currentScript?.src
+        ? new URL('./', document.currentScript.src)
+        : new URL('./assets/', location.href);
 
     function readAutoplayPreference() {
         try {
@@ -131,6 +136,15 @@
 
     const bitrateCache = new Map();
     const resolvedVideoUrls = new Map();
+    const mseState = {
+        token: 0,
+        active: false,
+        mediaSource: null,
+        objectUrl: '',
+        abortController: null,
+        file: null
+    };
+    let mseModulesPromise = null;
 
     function escapeHTML(value) {
         return String(value).replace(/[&<>"']/g, character => ({
@@ -647,7 +661,8 @@
                     fps: Number(item.fps ?? item.FPS) || undefined,
                     codec: item.codec,
                     videoBitrate: item.videoBitrate,
-                    audioBitrate: item.audioBitrate
+                    audioBitrate: item.audioBitrate,
+                    loader: 'mse'
                 });
             });
         }
@@ -657,7 +672,7 @@
                 ? info.video
                 : (info.url || info.video);
             const src = resolveUrl(raw);
-            if (src) list.push({ label: '原画', src, source: info.source });
+            if (src) list.push({ label: '原画', src, source: info.source, loader: 'mse' });
         }
 
         return list;
@@ -834,7 +849,8 @@
                 ...item,
                 label,
                 src,
-                source: item.source ?? sourceKey
+                source: item.source ?? sourceKey,
+                loader: 'mse'
             };
             if (typeof item.probeSrc === 'string' && item.probeSrc.trim()) {
                 quality.probeSrc = resolveUrl(item.probeSrc);
@@ -1304,6 +1320,7 @@
     function returnToPoster() {
         const video = els.video;
 
+        stopMsePlayback();
         video.pause();
         video.removeAttribute('src');
         video.load();
@@ -1352,6 +1369,407 @@
         }
     }
 
+    function loadMseModules() {
+        if (!mseModulesPromise) {
+            const vendorBase = new URL('vendor/', SCRIPT_BASE_URL);
+            mseModulesPromise = Promise.all([
+                import(new URL('mp4box.all.js', vendorBase).href),
+                import(new URL('mp4-muxer.js', vendorBase).href)
+            ]).then(([mp4box, muxer]) => ({ mp4box, muxer }));
+        }
+        return mseModulesPromise;
+    }
+
+    function mseBoxContent(buffer, box) {
+        const headerSize = box.hdr_size || 8;
+        return buffer.slice(box.start + headerSize, box.start + box.size);
+    }
+
+    function mseAudioSpecificConfig(buffer, entry) {
+        if (!entry.esds) return null;
+        const esds = buffer.slice(entry.esds.start, entry.esds.start + entry.esds.size);
+
+        for (let i = 0; i + 1 < esds.length; i++) {
+            if (esds[i] !== 0x05) continue;
+
+            let position = i + 1;
+            let length = 0;
+
+            for (let n = 0; n < 4 && position < esds.length; n++) {
+                const value = esds[position++];
+                length = (length << 7) | (value & 0x7f);
+                if (!(value & 0x80)) break;
+            }
+
+            if (length > 0 && position + length <= esds.length) {
+                return esds.slice(position, position + length);
+            }
+        }
+
+        return null;
+    }
+
+    function stopMsePlayback() {
+        mseState.token += 1;
+        mseState.active = false;
+        mseState.mediaSource = null;
+
+        if (mseState.abortController) {
+            mseState.abortController.abort();
+            mseState.abortController = null;
+        }
+
+        if (mseState.objectUrl) {
+            URL.revokeObjectURL(mseState.objectUrl);
+            mseState.objectUrl = '';
+        }
+
+        if (mseState.file) {
+            try { mseState.file.stop(); } catch { /* 已经停止解析 */ }
+            mseState.file = null;
+        }
+    }
+
+    function failMsePlayback(token, detail, code = '107') {
+        if (token !== mseState.token) return;
+
+        stopMsePlayback();
+        try { els.video.pause(); } catch { /* 忽略已经停止的媒体元素 */ }
+        handleSourceFailure('视频加载失败', detail, code);
+    }
+
+    function appendMseBuffer(sourceBuffer, data) {
+        return new Promise((resolve, reject) => {
+            function cleanup() {
+                sourceBuffer.removeEventListener('updateend', onEnd);
+                sourceBuffer.removeEventListener('error', onError);
+            }
+            function onEnd() {
+                cleanup();
+                resolve();
+            }
+            function onError() {
+                cleanup();
+                reject(sourceBuffer.error || new Error('SourceBuffer 追加失败'));
+            }
+            sourceBuffer.addEventListener('updateend', onEnd, { once: true });
+            sourceBuffer.addEventListener('error', onError, { once: true });
+
+            try {
+                sourceBuffer.appendBuffer(data);
+            } catch (error) {
+                cleanup();
+                reject(error);
+            }
+        });
+    }
+
+    function createMseQueue(sourceBuffer, token, label) {
+        let tail = Promise.resolve();
+
+        return {
+            push(data) {
+                const copy = data instanceof ArrayBuffer
+                    ? data
+                    : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+                tail = tail.then(() => appendMseBuffer(sourceBuffer, copy)).catch(error => {
+                    if (token !== mseState.token) return;
+                    console.error(`[播放器] MSE ${label} SourceBuffer 失败`, error);
+                    failMsePlayback(token, `视频缓冲失败：${label} SourceBuffer 报错（${error.message || error.name}）。`, '107');
+                });
+                return tail;
+            },
+            idle() {
+                return tail;
+            }
+        };
+    }
+
+    async function loadMsePlayback(quality, token, signal, shouldPlay) {
+        const video = els.video;
+        const modules = await loadMseModules();
+        if (token !== mseState.token) return;
+
+        const MP4Box = modules.mp4box;
+        const MM = modules.muxer;
+        const firstResponse = await fetch(quality.src, {
+            headers: { Range: `bytes=0-${MSE_CHUNK_SIZE - 1}` },
+            signal,
+            referrerPolicy: 'no-referrer'
+        });
+
+        if (firstResponse.status !== 206) {
+            throw new Error(`服务器没有按范围返回视频（HTTP ${firstResponse.status}）`);
+        }
+
+        const firstBuffer = await firstResponse.arrayBuffer();
+        if (token !== mseState.token) return;
+
+        const totalMatch = /\/(\d+)\s*$/.exec(firstResponse.headers.get('content-range') || '');
+        const totalSize = totalMatch ? Number(totalMatch[1]) : 0;
+        firstBuffer.fileStart = 0;
+
+        const file = MP4Box.createFile();
+        mseState.file = file;
+        let info = null;
+        let parseFailed = null;
+        file.onReady = value => { if (!info) info = value; };
+        file.onError = () => { if (!parseFailed) parseFailed = new Error('MP4 解析失败'); };
+        file.appendBuffer(firstBuffer);
+
+        let offset = firstBuffer.byteLength;
+        let endOfFile = totalSize > 0 && offset >= totalSize;
+        while (!info && !parseFailed && !endOfFile) {
+            if (token !== mseState.token) return;
+            const initRangeEnd = totalSize
+                ? Math.min(offset + MSE_CHUNK_SIZE - 1, totalSize - 1)
+                : offset + MSE_CHUNK_SIZE - 1;
+            const initRequestLength = initRangeEnd - offset + 1;
+            const initResponse = await fetch(quality.src, {
+                headers: { Range: `bytes=${offset}-${initRangeEnd}` },
+                signal,
+                referrerPolicy: 'no-referrer'
+            });
+            if (!totalSize && initResponse.status === 416) {
+                endOfFile = true;
+                break;
+            }
+            if (initResponse.status !== 206) throw new Error(`视频元数据分块返回 HTTP ${initResponse.status}`);
+            const initChunk = await initResponse.arrayBuffer();
+            if (token !== mseState.token) return;
+            if (!initChunk.byteLength) throw new Error('视频元数据分块为空');
+            const gotEndOfFile = initChunk.byteLength < initRequestLength || (totalSize > 0 && offset + initChunk.byteLength >= totalSize);
+            initChunk.fileStart = offset;
+            offset += initChunk.byteLength;
+            file.appendBuffer(initChunk);
+            if (gotEndOfFile) endOfFile = true;
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        if (parseFailed) throw parseFailed;
+        if (!info) {
+            file.flush();
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        if (!info) throw new Error('视频中没有找到 MP4 元数据');
+        if (token !== mseState.token) return;
+
+        const videoTrack = info.videoTracks?.[0];
+        const audioTrack = info.audioTracks?.[0] || null;
+        if (!videoTrack) throw new Error('视频缺少视频轨');
+
+        const videoMime = `video/mp4; codecs="${videoTrack.codec}"`;
+        const audioMime = audioTrack ? `audio/mp4; codecs="${audioTrack.codec}"` : '';
+        if (!window.MediaSource || !MediaSource.isTypeSupported(videoMime) || (audioTrack && !MediaSource.isTypeSupported(audioMime))) {
+            throw new Error('当前浏览器不支持该视频的 MSE 解码方式');
+        }
+
+        const videoMuxerCodec = /^(?:hvc1|hev1)/i.test(videoTrack.codec || '')
+            ? 'hevc'
+            : /^(?:avc1|avc3)/i.test(videoTrack.codec || '') ? 'avc' : '';
+        const audioMuxerCodec = audioTrack && /^mp4a/i.test(audioTrack.codec || '') ? 'aac' : '';
+        if (!videoMuxerCodec || (audioTrack && !audioMuxerCodec)) throw new Error('当前视频编码不在 MSE 加载器支持范围内');
+
+        async function readSourceBox(box) {
+            if (!box) return null;
+            if (box.start + box.size <= firstBuffer.byteLength) {
+                return new Uint8Array(firstBuffer, box.start, box.size).slice();
+            }
+            const response = await fetch(quality.src, {
+                headers: { Range: `bytes=${box.start}-${box.start + box.size - 1}` },
+                signal,
+                referrerPolicy: 'no-referrer'
+            });
+            if (response.status !== 206) throw new Error(`解码配置分块返回 HTTP ${response.status}`);
+            return new Uint8Array(await response.arrayBuffer());
+        }
+
+        const videoEntry = file.getTrackById(videoTrack.id).mdia.minf.stbl.stsd.entries[0];
+        const videoCodecBox = videoEntry.hvcC || videoEntry.avcC;
+        if (!videoCodecBox) throw new Error('读取视频解码配置失败');
+        const videoBoxBytes = await readSourceBox(videoCodecBox);
+        if (token !== mseState.token) return;
+        const videoDescription = videoBoxBytes.slice(videoCodecBox.hdr_size || 8);
+
+        let audioDescription = null;
+        if (audioTrack) {
+            const audioEntry = file.getTrackById(audioTrack.id).mdia.minf.stbl.stsd.entries[0];
+            if (!audioEntry.esds) throw new Error('读取音频解码配置失败');
+            const audioBoxBytes = await readSourceBox(audioEntry.esds);
+            if (token !== mseState.token) return;
+            audioDescription = mseAudioSpecificConfig(audioBoxBytes, { esds: { start: 0, size: audioBoxBytes.length } });
+            if (!audioDescription) throw new Error('读取音频解码配置失败');
+        }
+
+        const mediaSource = new MediaSource();
+        mseState.mediaSource = mediaSource;
+        mseState.objectUrl = URL.createObjectURL(mediaSource);
+        video.removeAttribute('crossorigin');
+        video.src = mseState.objectUrl;
+        video.load();
+
+        await new Promise((resolve, reject) => {
+            if (mediaSource.readyState === 'open') {
+                resolve();
+                return;
+            }
+            mediaSource.addEventListener('sourceopen', resolve, { once: true });
+            mediaSource.addEventListener('sourceerror', () => reject(new Error('MediaSource 打开失败')), { once: true });
+        });
+        if (token !== mseState.token) return;
+
+        const durationSeconds = info.duration / info.timescale;
+        if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+            mediaSource.duration = durationSeconds;
+        }
+
+        const videoBuffer = mediaSource.addSourceBuffer(videoMime);
+        const videoQueue = createMseQueue(videoBuffer, token, '视频');
+
+        const videoTarget = new MM.StreamTarget({
+            onData(data, position) {
+                if (token === mseState.token) videoQueue.push(data);
+            }
+        });
+        const videoMuxer = new MM.Muxer({
+            target: videoTarget,
+            video: {
+                codec: videoMuxerCodec,
+                width: videoTrack.track_width || 1920,
+                height: videoTrack.track_height || 1080
+            },
+            fastStart: 'fragmented',
+            firstTimestampBehavior: 'offset'
+        });
+        let audioQueue = null;
+        let audioMuxer = null;
+        if (audioTrack) {
+            const audioBuffer = mediaSource.addSourceBuffer(audioMime);
+            audioQueue = createMseQueue(audioBuffer, token, '音频');
+            const audioTarget = new MM.StreamTarget({
+                onData(data, position) {
+                    if (token === mseState.token) audioQueue.push(data);
+                }
+            });
+            audioMuxer = new MM.Muxer({
+                target: audioTarget,
+                audio: {
+                    codec: audioMuxerCodec,
+                    sampleRate: audioTrack.audio?.sample_rate || 48000,
+                    numberOfChannels: audioTrack.audio?.channel_count || 2
+                },
+                fastStart: 'fragmented',
+                firstTimestampBehavior: 'offset'
+            });
+        }
+
+        const videoMeta = { decoderConfig: { codec: videoTrack.codec, description: videoDescription } };
+        const audioMeta = audioTrack ? { decoderConfig: { codec: audioTrack.codec, description: audioDescription } } : null;
+        const videoTimescale = videoTrack.timescale;
+        const audioTimescale = audioTrack?.timescale;
+        let expectedVideoSamples = 0;
+        let expectedAudioSamples = 0;
+
+        file.onError = () => failMsePlayback(token, 'MP4 解析失败。', '107');
+        file.onSamples = (id, user, samples) => {
+            if (token !== mseState.token) return;
+
+            try {
+                if (id === videoTrack.id) {
+                    for (const sample of samples) {
+                        const data = sample.data instanceof Uint8Array ? sample.data : new Uint8Array(sample.data);
+                        const timestamp = Math.round(sample.cts * 1e6 / videoTimescale);
+                        const duration = Math.round(sample.duration * 1e6 / videoTimescale);
+                        const compositionOffset = Math.round((sample.cts - sample.dts) * 1e6 / videoTimescale);
+                        videoMuxer.addVideoChunkRaw(data, sample.is_sync ? 'key' : 'delta', timestamp, duration, videoMeta, compositionOffset);
+                        expectedVideoSamples += 1;
+                    }
+                } else if (audioTrack && id === audioTrack.id) {
+                    for (const sample of samples) {
+                        const data = sample.data instanceof Uint8Array ? sample.data : new Uint8Array(sample.data);
+                        const timestamp = Math.round(sample.cts * 1e6 / audioTimescale);
+                        const duration = Math.round(sample.duration * 1e6 / audioTimescale);
+                        audioMuxer.addAudioChunkRaw(data, sample.is_sync ? 'key' : 'delta', timestamp, duration, audioMeta);
+                        expectedAudioSamples += 1;
+                    }
+                }
+            } catch (error) {
+                failMsePlayback(token, `视频样本封装失败：${error.message || error}`, '107');
+            }
+        };
+
+        let playRequested = false;
+        video.addEventListener('canplay', () => {
+            if (token !== mseState.token || playRequested) return;
+            playRequested = true;
+            if (shouldPlay) playVideo();
+        }, { once: true });
+
+        file.setExtractionOptions(videoTrack.id, 'video', { nbSamples: 60 });
+        if (audioTrack) file.setExtractionOptions(audioTrack.id, 'audio', { nbSamples: 120 });
+        file.start();
+
+        while (!endOfFile) {
+            if (token !== mseState.token) return;
+
+            while (video.buffered.length && video.buffered.end(video.buffered.length - 1) - video.currentTime > MSE_BUFFER_AHEAD) {
+                if (token !== mseState.token) return;
+                await new Promise(resolve => setTimeout(resolve, 200));
+            }
+
+            const rangeEnd = totalSize
+                ? Math.min(offset + MSE_CHUNK_SIZE - 1, totalSize - 1)
+                : offset + MSE_CHUNK_SIZE - 1;
+            const requestLength = rangeEnd - offset + 1;
+            const response = await fetch(quality.src, {
+                headers: { Range: `bytes=${offset}-${rangeEnd}` },
+                signal,
+                referrerPolicy: 'no-referrer'
+            });
+            if (!totalSize && response.status === 416) {
+                endOfFile = true;
+                break;
+            }
+            if (response.status !== 206) throw new Error(`视频分块返回 HTTP ${response.status}`);
+
+            const chunk = await response.arrayBuffer();
+            if (token !== mseState.token) return;
+            if (!chunk.byteLength) throw new Error('视频分块为空');
+            const gotEndOfFile = chunk.byteLength < requestLength || (totalSize > 0 && offset + chunk.byteLength >= totalSize);
+
+            chunk.fileStart = offset;
+            offset += chunk.byteLength;
+            file.appendBuffer(chunk);
+            if (gotEndOfFile) endOfFile = true;
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+
+        file.flush();
+        videoMuxer.finalize();
+        if (audioMuxer) audioMuxer.finalize();
+        await Promise.all([videoQueue.idle(), audioQueue ? audioQueue.idle() : Promise.resolve()]);
+        if (token !== mseState.token) return;
+
+        if (mediaSource.readyState === 'open') {
+            try { mediaSource.endOfStream(); } catch { /* 已结束或不再打开 */ }
+        }
+
+        console.info('[播放器] MSE 流式加载结束', { videoSamples: expectedVideoSamples, audioSamples: expectedAudioSamples });
+    }
+
+    function startMsePlayback(quality, shouldPlay = true) {
+        stopMsePlayback();
+        const token = mseState.token;
+        const controller = new AbortController();
+        mseState.abortController = controller;
+        mseState.active = true;
+
+        loadMsePlayback(quality, token, controller.signal, shouldPlay).catch(error => {
+            if (token !== mseState.token || error?.name === 'AbortError') return;
+            console.error('[播放器] MSE 加载失败', error);
+            failMsePlayback(token, `MSE 加载失败：${error.message || error}`, '107');
+        });
+    }
+
     function startPlayback() {
         if (!state.ready) return;
         const video = els.video;
@@ -1365,6 +1783,15 @@
             showLoading('正在加载视频…');
             video.preload = 'metadata';
             resetBufferedUI();
+
+            if (quality.loader === 'mse') {
+                armSourceWatchdog();
+                ensureBitrateDetection();
+                startMsePlayback(quality);
+                wakeControls();
+                return;
+            }
+
             setVideoCrossOriginForQuality(quality);
             video.src = quality.src;
             video.load();
@@ -1480,6 +1907,7 @@
         renderQualityMenu();
         resetBufferedUI();
         ensureBitrateDetection();
+        stopMsePlayback();
 
         if (wasInError) {
             els.playerMessage.hidden = true;
@@ -1494,6 +1922,14 @@
         }
 
         if (!state.started) return;
+
+        if (next.loader === 'mse') {
+            showLoading('正在加载视频…');
+            armSourceWatchdog();
+            startMsePlayback(next, wasPlaying);
+            wakeControls();
+            return;
+        }
 
         video.addEventListener('loadedmetadata', () => {
             try {
@@ -1638,7 +2074,7 @@
     els.video.addEventListener('waiting', () => {
         if (!state.ready || els.video.paused) return;
         showLoading('正在缓冲…');
-        if (!state.fallbackTimer && els.sourceFallback.hidden) armSourceWatchdog();
+        if (!state.fallbackTimer && els.sourceFallback.hidden && !mseState.active) armSourceWatchdog();
     });
 
     els.video.addEventListener('playing', () => {
