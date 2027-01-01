@@ -28,7 +28,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.11.2",
+        "version": "2.0.9.2",
         "date": "2027-01-01",
         "category": "问题修复",
         "changes": [
@@ -36,7 +36,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.11.1",
+        "version": "2.0.9.1",
         "date": "2027-01-01",
         "category": "问题修复",
         "changes": [
@@ -44,7 +44,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.11.0",
+        "version": "2.0.9.0",
         "date": "2027-01-01",
         "category": "新增功能",
         "changes": [
@@ -52,7 +52,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.10.1",
+        "version": "2.0.8.1",
         "date": "2027-01-01",
         "category": "问题修复",
         "changes": [
@@ -60,15 +60,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.10.0",
-        "date": "2026-12-27",
-        "category": "新增功能",
-        "changes": [
-            "新增全站亮暗主题背景，播放器页面同步接入"
-        ]
-    },
-    {
-        "version": "2.0.9.0",
+        "version": "2.0.8.0",
         "date": "2026-12-27",
         "category": "新增功能",
         "changes": [
@@ -76,19 +68,11 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.8.0",
-        "date": "2026-12-27",
-        "category": "新增功能",
-        "changes": [
-            "新增 Bilibili 浏览器直连解析"
-        ]
-    },
-    {
         "version": "2.0.7.0",
         "date": "2026-12-27",
         "category": "新增功能",
         "changes": [
-            "恢复 Bilibili 来源，并改由 BugPk API 获取"
+            "新增 Bilibili 浏览器直连解析"
         ]
     },
     {
@@ -116,14 +100,6 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.5.3",
-        "date": "2026-12-26",
-        "category": "问题修复",
-        "changes": [
-            "修复抖音视频代理缺少 Range 支持的问题"
-        ]
-    },
-    {
         "version": "2.0.5.2",
         "date": "2026-12-26",
         "category": "问题修复",
@@ -144,7 +120,7 @@ window.PLAYER_HISTORY = [
         "date": "2026-12-26",
         "category": "新增功能",
         "changes": [
-            "清晰度标签支持显示帧率，上线单外链视频 3（1080P60）"
+            "清晰度标签支持显示帧率（如 1080P60）"
         ]
     },
     {
@@ -220,22 +196,6 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "2.0.0.2",
-        "date": "2026-12-26",
-        "category": "问题修复",
-        "changes": [
-            "修复 GitHub 直连源加载，改用 Release 同源代理"
-        ]
-    },
-    {
-        "version": "2.0.0.1",
-        "date": "2026-12-26",
-        "category": "问题修复",
-        "changes": [
-            "修复 GitHub 直连源的资源地址，改用 GitHub raw"
-        ]
-    },
-    {
         "version": "2.0.0.0",
         "date": "2026-12-26",
         "category": "大型重构",
@@ -244,15 +204,7 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "1.1.3.0",
-        "date": "2026-12-26",
-        "category": "新增功能",
-        "changes": [
-            "新增视频外链支持，接入 Bilibili 与抖音解析接口"
-        ]
-    },
-    {
-        "version": "1.1.2.1",
+        "version": "1.1.1.1",
         "date": "2026-12-26",
         "category": "问题修复",
         "changes": [
@@ -260,19 +212,11 @@ window.PLAYER_HISTORY = [
         ]
     },
     {
-        "version": "1.1.2.0",
-        "date": "2026-12-26",
-        "category": "新增功能",
-        "changes": [
-            "增加循环播放和其他播放设置"
-        ]
-    },
-    {
         "version": "1.1.1.0",
         "date": "2026-12-26",
         "category": "新增功能",
         "changes": [
-            "视频代理支持 HTTP Range 206 分片请求"
+            "增加循环播放和其他播放设置"
         ]
     },
     {
