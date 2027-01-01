@@ -60,11 +60,7 @@
         statResolution: $('statResolution'),
         statVideoBitrate: $('statVideoBitrate'),
         statAudioBitrate: $('statAudioBitrate'),
-        statDuration: $('statDuration'),
-        statTime: $('statTime'),
         statBuffered: $('statBuffered'),
-        statRate: $('statRate'),
-        statVolume: $('statVolume'),
         statFrames: $('statFrames'),
         statState: $('statState')
     };
@@ -1115,7 +1111,6 @@
     function updateStats() {
         const video = els.video;
         const total = Number.isFinite(video.duration) ? video.duration : 0;
-        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const activeQuality = state.qualities[state.activeQuality] || {};
 
         els.statId.textContent = videoId || '—';
@@ -1161,16 +1156,10 @@
                 : formatBitrate(audioBitrate);
         }
 
-        els.statDuration.textContent = total > 0 ? formatTime(total) : '未知';
-        els.statTime.textContent = `${formatTime(current)} / ${formatTime(total)}`;
-
         const bufferedAhead = getBufferedAhead();
         els.statBuffered.textContent = total > 0
             ? formatBufferedAhead(bufferedAhead)
             : '—';
-
-        els.statRate.textContent = `${video.playbackRate}×`;
-        els.statVolume.textContent = `${Math.round(video.volume * 100)}%${video.muted || video.volume === 0 ? '（静音）' : ''}`;
 
         if (typeof video.getVideoPlaybackQuality === 'function') {
             const quality = video.getVideoPlaybackQuality();
@@ -1355,7 +1344,7 @@
         state.started = false;
         els.player.dataset.started = 'false';
 
-        startPlayback();
+        startPlayback(resumeTime);
         if (resumeTime > 0) {
             video.addEventListener('loadedmetadata', () => {
                 try { video.currentTime = Math.min(resumeTime, video.duration || resumeTime); } catch { /* 忽略无法定位的情况 */ }
@@ -1596,7 +1585,7 @@
             : quality.src;
     }
 
-    async function loadMsePlayback(quality, token, signal, shouldPlay) {
+    async function loadMsePlayback(quality, token, signal, shouldPlay, startTime = 0) {
         const video = els.video;
         const modules = await loadMseModules();
         if (token !== mseState.token) return;
@@ -1755,6 +1744,29 @@
             if (!audioDescription) throw new Error('读取音频解码配置失败');
         }
 
+        const durationSeconds = info.duration / info.timescale;
+        const requestedStartTime = Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
+        const seekTime = requestedStartTime > 0
+            ? Math.min(requestedStartTime, Math.max(0, durationSeconds - 0.05))
+            : 0;
+
+        let videoTimestampOffset = 0;
+        let audioTimestampOffset = 0;
+        file.setExtractionOptions(videoTrack.id, 'video', { nbSamples: 60 });
+        if (audioTrack) file.setExtractionOptions(audioTrack.id, 'audio', { nbSamples: 120 });
+        if (seekTime > 0) {
+            offset = file.seek(seekTime, true).offset;
+            endOfFile = totalSize > 0 && offset >= sequentialEnd;
+
+            const videoSeekSample = file.getTrackById(videoTrack.id).samples[file.getTrackById(videoTrack.id).nextSample];
+            if (videoSeekSample) videoTimestampOffset = videoSeekSample.dts / videoSeekSample.timescale;
+            if (audioTrack) {
+                const audioSeekTrack = file.getTrackById(audioTrack.id);
+                const audioSeekSample = audioSeekTrack.samples[audioSeekTrack.nextSample];
+                if (audioSeekSample) audioTimestampOffset = audioSeekSample.dts / audioSeekSample.timescale;
+            }
+        }
+
         const mediaSource = new MediaSource();
         mseState.mediaSource = mediaSource;
         mseState.objectUrl = URL.createObjectURL(mediaSource);
@@ -1772,12 +1784,15 @@
         });
         if (token !== mseState.token) return;
 
-        const durationSeconds = info.duration / info.timescale;
         if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
             mediaSource.duration = durationSeconds;
         }
+        if (seekTime > 0) {
+            try { video.currentTime = seekTime; } catch { /* 等媒体准备好后由播放流程校正 */ }
+        }
 
         const videoBuffer = mediaSource.addSourceBuffer(videoMime);
+        if (seekTime > 0) videoBuffer.timestampOffset = videoTimestampOffset;
         const videoQueue = createMseQueue(videoBuffer, token, '视频');
 
         const videoTarget = new MM.StreamTarget({
@@ -1799,6 +1814,7 @@
         let audioMuxer = null;
         if (audioTrack) {
             const audioBuffer = mediaSource.addSourceBuffer(audioMime);
+            if (seekTime > 0) audioBuffer.timestampOffset = audioTimestampOffset;
             audioQueue = createMseQueue(audioBuffer, token, '音频');
             const audioTarget = new MM.StreamTarget({
                 onData(data, position) {
@@ -1859,8 +1875,6 @@
             if (shouldPlay) playVideo();
         }, { once: true });
 
-        file.setExtractionOptions(videoTrack.id, 'video', { nbSamples: 60 });
-        if (audioTrack) file.setExtractionOptions(audioTrack.id, 'audio', { nbSamples: 120 });
         file.start();
 
         while (!endOfFile) {
@@ -1911,14 +1925,14 @@
         console.info('[播放器] MSE 流式加载结束', { videoSamples: expectedVideoSamples, audioSamples: expectedAudioSamples });
     }
 
-    function startMsePlayback(quality, shouldPlay = true) {
+    function startMsePlayback(quality, shouldPlay = true, startTime = 0) {
         stopMsePlayback();
         const token = mseState.token;
         const controller = new AbortController();
         mseState.abortController = controller;
         mseState.active = true;
 
-        loadMsePlayback(quality, token, controller.signal, shouldPlay).catch(error => {
+        loadMsePlayback(quality, token, controller.signal, shouldPlay, startTime).catch(error => {
             if (token !== mseState.token || error?.name === 'AbortError') return;
             console.error('[播放器] MSE 加载失败', error);
             const message = String(error?.message || error || '');
@@ -1930,7 +1944,7 @@
         });
     }
 
-    function startPlayback() {
+    function startPlayback(startTime = 0) {
         if (!state.ready) return;
         const video = els.video;
 
@@ -1946,7 +1960,7 @@
 
             if (quality.loader === 'mse') {
                 armSourceWatchdog();
-                startMsePlayback(quality);
+                startMsePlayback(quality, true, startTime);
                 wakeControls();
                 return;
             }
@@ -1983,11 +1997,38 @@
         }
     }
 
-    function seekBy(seconds) {
+    function isTimeBuffered(time) {
+        const buffered = els.video.buffered;
+        for (let index = 0; index < buffered.length; index += 1) {
+            if (time >= buffered.start(index) - 0.05 && time < buffered.end(index) - 0.15) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function seekPlaybackTo(time) {
         const video = els.video;
         if (!Number.isFinite(video.duration) || video.duration <= 0) return;
 
-        video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + seconds));
+        const target = Math.max(0, Math.min(time, video.duration));
+        const quality = state.qualities[state.activeQuality];
+        if (state.started && quality?.loader === 'mse' && !isTimeBuffered(target)) {
+            const shouldContinue = !video.paused || state.loading;
+            showLoading('正在跳转到目标位置…');
+            resetBufferedUI();
+            armSourceWatchdog();
+            try { video.pause(); } catch { /* 忽略暂停失败 */ }
+            startMsePlayback(quality, shouldContinue, target);
+            wakeControls();
+            return;
+        }
+
+        try { video.currentTime = target; } catch { /* 忽略无法定位的情况 */ }
+    }
+
+    function seekBy(seconds) {
+        seekPlaybackTo(els.video.currentTime + seconds);
     }
 
     function changeVolume(delta) {
@@ -2076,7 +2117,7 @@
             els.player.dataset.ready = 'true';
             state.started = false;
             els.player.dataset.started = 'false';
-            startPlayback();
+            startPlayback(resumeTime);
             return;
         }
 
@@ -2085,7 +2126,7 @@
         if (next.loader === 'mse') {
             showLoading('正在加载视频…');
             armSourceWatchdog();
-            startMsePlayback(next, wasPlaying);
+            startMsePlayback(next, wasPlaying, resumeTime);
             wakeControls();
             return;
         }
@@ -2291,8 +2332,9 @@
         state.seeking = false;
 
         if (state.pendingSeek !== null) {
-            els.video.currentTime = state.pendingSeek;
+            const target = state.pendingSeek;
             state.pendingSeek = null;
+            seekPlaybackTo(target);
         }
 
         updateTimeUI();
