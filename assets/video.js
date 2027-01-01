@@ -1793,6 +1793,19 @@
 
     async function loadMsePlayback(quality, token, signal, shouldPlay, startTime = 0) {
         const video = els.video;
+        /*
+         * 首次点击播放时会先等模块、元数据和首块下载。若等 canplay 才 play()，
+         * 加载稍久后浏览器的用户激活可能已经过期，play() 会被 NotAllowedError 拦下。
+         * 因此在点击的同步调用栈里就先挂上 MediaSource 并发起 play()，让加载完成后直接开始。
+         */
+        const mediaSource = new MediaSource();
+        mseState.mediaSource = mediaSource;
+        mseState.objectUrl = URL.createObjectURL(mediaSource);
+        video.removeAttribute('crossorigin');
+        video.src = mseState.objectUrl;
+        video.load();
+        if (shouldPlay) playVideo();
+
         const modules = await loadMseModules();
         if (token !== mseState.token) return;
 
@@ -2018,13 +2031,6 @@
             }
         }
 
-        const mediaSource = new MediaSource();
-        mseState.mediaSource = mediaSource;
-        mseState.objectUrl = URL.createObjectURL(mediaSource);
-        video.removeAttribute('crossorigin');
-        video.src = mseState.objectUrl;
-        video.load();
-
         await new Promise((resolve, reject) => {
             if (mediaSource.readyState === 'open') {
                 resolve();
@@ -2124,7 +2130,7 @@
             if (token !== mseState.token || playRequested) return;
             playRequested = true;
             restorePrimaryPoster();
-            if (shouldPlay) playVideo();
+            if (shouldPlay && video.paused) playVideo();
         }, { once: true });
 
         file.start();
