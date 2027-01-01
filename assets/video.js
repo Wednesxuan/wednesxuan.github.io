@@ -810,6 +810,10 @@
             ...info,
             ...part,
             title: info.title,
+            description: info.description,
+            publishedAt: info.publishedAt,
+            editedAt: info.editedAt,
+            cover: info.cover,
             parts: info.parts
         };
     }
