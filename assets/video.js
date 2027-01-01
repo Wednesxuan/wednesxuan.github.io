@@ -91,9 +91,17 @@
     const SEEK_MAX = 10000;
     const MSE_CHUNK_SIZE = 4 * 1024 * 1024;
     const MSE_BUFFER_AHEAD = 25;
-    const SCRIPT_BASE_URL = document.currentScript?.src
-        ? new URL('./', document.currentScript.src)
-        : new URL('./assets/', location.href);
+    const MSE_MODULE_SOURCES = {
+        mp4box: [
+            'https://registry.npmmirror.com/mp4box/0.6.5/files/dist/mp4box.all.js',
+            'https://cdn.jsdelivr.net/npm/mp4box@0.6.5/dist/mp4box.all.js'
+        ],
+        muxer: [
+            'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs',
+            'https://unpkg.com/mp4-muxer@5.2.2/build/mp4-muxer.mjs'
+        ]
+    };
+    const MSE_MUXER_TARBALL = 'https://registry.npmmirror.com/mp4-muxer/-/mp4-muxer-5.2.2.tgz';
 
     function readAutoplayPreference() {
         try {
@@ -1369,13 +1377,68 @@
         }
     }
 
+    async function importMseModule(urls, name) {
+        let lastError = null;
+        for (const url of urls) {
+            try {
+                return await import(url);
+            } catch (error) {
+                lastError = error;
+                console.warn(`[播放器] 无法从 ${url} 加载 ${name}`, error);
+            }
+        }
+        throw lastError || new Error(`${name} 加载失败`);
+    }
+
+    async function loadMuxerFromNpmMirrorTarball() {
+        if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function') {
+            throw new Error('当前浏览器不支持从 npm 压缩包加载模块');
+        }
+
+        const response = await fetch(MSE_MUXER_TARBALL);
+        if (!response.ok || !response.body) throw new Error(`淘宝 npm mirror 的 mp4-muxer 压缩包返回 HTTP ${response.status}`);
+
+        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+        const tar = new Uint8Array(await new Response(stream).arrayBuffer());
+        const decoder = new TextDecoder();
+        let offset = 0;
+
+        while (offset + 512 <= tar.length) {
+            const name = decoder.decode(tar.subarray(offset, offset + 100)).replace(/\0.*$/, '');
+            const sizeText = decoder.decode(tar.subarray(offset + 124, offset + 136)).replace(/\0.*$/, '').trim();
+            const size = parseInt(sizeText || '0', 8);
+            if (!Number.isFinite(size)) break;
+
+            if (name === 'package/build/mp4-muxer.mjs') {
+                const data = tar.slice(offset + 512, offset + 512 + size);
+                const blobUrl = URL.createObjectURL(new Blob([data], { type: 'text/javascript' }));
+                try {
+                    return await import(blobUrl);
+                } finally {
+                    URL.revokeObjectURL(blobUrl);
+                }
+            }
+
+            offset += 512 + Math.ceil(size / 512) * 512;
+        }
+
+        throw new Error('淘宝 npm mirror 的 mp4-muxer 压缩包里没有找到目标模块');
+    }
+
     function loadMseModules() {
         if (!mseModulesPromise) {
-            const vendorBase = new URL('vendor/', SCRIPT_BASE_URL);
+            const mp4boxPromise = importMseModule(MSE_MODULE_SOURCES.mp4box, 'MP4Box');
+            const muxerPromise = loadMuxerFromNpmMirrorTarball().catch(error => {
+                console.warn('[播放器] 从淘宝 npm mirror 压缩包加载 mp4-muxer 失败，改试 CDN 文件', error);
+                return importMseModule(MSE_MODULE_SOURCES.muxer, 'mp4-muxer');
+            });
             mseModulesPromise = Promise.all([
-                import(new URL('mp4box.all.js', vendorBase).href),
-                import(new URL('mp4-muxer.js', vendorBase).href)
-            ]).then(([mp4box, muxer]) => ({ mp4box, muxer }));
+                mp4boxPromise,
+                muxerPromise
+            ]).then(([mp4box, muxer]) => ({ mp4box, muxer })).catch(error => {
+                mseModulesPromise = null;
+                throw error;
+            });
         }
         return mseModulesPromise;
     }
