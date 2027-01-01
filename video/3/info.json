@@ -1,36 +1,20 @@
 {
     "title": "WMA（单外链）",
-    "description": "最后一个测试视频，以下是这个视频所属的歌曲信息\n曲名：デビルじゃないもん\n音乐：DECO*27、ピノキオピー\n演唱：初音ミク",
+    "description": "最后一个测试视频，以下是这个视频所属的歌曲信息\n曲名：街の残像\n音乐：あばらや\n演唱：可不",
     "publishedAt": "2026-12-26T22:01:27+08:00",
+    "editedAt": "2027-01-01T11:17:19+08:00",
     "source": "Douyin",
-    "qualityDiscovery": {
-        "douyin": "/api/douyin-qualities?aweme_id=7632964455449595136"
-    },
     "sourceLinks": {
-        "Douyin": "https://www.douyin.com/video/7632964455449595136"
+        "Douyin": "https://www.douyin.com/video/7725470464918686991"
     },
-    "cover": "https://i1.hdslb.com/bfs/archive/58a657d0b3e8fad2c791a28f07884ecdd541249f.jpg",
+    "cover": "cover.jpg",
     "qualities": [
         {
             "label": "1080P60",
             "source": "douyin",
-            "url": "/api/douyin-video?aweme_id=7632964455449595136&gear=adapt_lowest_1080_1",
+            "url": "/api/douyin-video?aweme_id=7725470464918686991&gear=original_1080_1",
             "codec": "HEVC",
             "fps": 60
-        },
-        {
-            "label": "720P",
-            "source": "douyin",
-            "url": "/api/douyin-video?aweme_id=7632964455449595136&gear=normal_720_0",
-            "codec": "AVC",
-            "fps": 30
-        },
-        {
-            "label": "540P",
-            "source": "douyin",
-            "url": "/api/douyin-video?aweme_id=7632964455449595136&gear=low_540_0",
-            "codec": "AVC",
-            "fps": 30
         }
     ]
 }
