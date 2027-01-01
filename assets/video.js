@@ -1311,7 +1311,7 @@
         els.player.dataset.loading = 'false';
     }
 
-    // 数字错误码：1-4 对应 HTMLMediaElement.error.code；101-105 为本播放器定义的错误。
+    // 数字错误码：1-4 对应 HTMLMediaElement.error.code；101-107 为本播放器定义的错误。
     function showPlayerError(title, detail, code = '') {
         state.ready = false;
         clearTimeout(state.hideTimer);
@@ -1865,7 +1865,12 @@
         loadMsePlayback(quality, token, controller.signal, shouldPlay).catch(error => {
             if (token !== mseState.token || error?.name === 'AbortError') return;
             console.error('[播放器] MSE 加载失败', error);
-            failMsePlayback(token, `MSE 加载失败：${error.message || error}`, '107');
+            const message = String(error?.message || error || '');
+            const networkFailure = error?.name === 'TypeError' && /fetch|network|load/i.test(message);
+            const detail = networkFailure
+                ? 'MSE 组件或视频分块请求失败，请检查网络连接后重新加载。'
+                : `MSE 加载失败：${message}`;
+            failMsePlayback(token, detail, '107');
         });
     }
 

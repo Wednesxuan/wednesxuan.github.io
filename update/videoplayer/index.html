@@ -29,13 +29,12 @@
 <main class="page-shell update-shell">
     <article class="update-page">
         <header class="update-hero">
-            <p class="update-kicker">HTML5 播放器</p>
             <h1 class="update-title">更新日志</h1>
+            <p class="update-current-version">当前版本：<strong id="currentVersion"></strong></p>
             <p class="update-intro">按版本记录播放器的功能添加、问题修复与重构。</p>
         </header>
 
         <section class="update-panel" aria-label="播放器更新日志">
-            <p class="update-rule">版本号含义：大型重构与更改 · 小型重构与更改 · 功能添加 · 问题修复</p>
             <div class="update-list" id="historyList"></div>
         </section>
     </article>
@@ -67,6 +66,7 @@
 
     const history = Array.isArray(window.PLAYER_HISTORY) ? window.PLAYER_HISTORY : [];
     const list = document.getElementById('historyList');
+    document.getElementById('currentVersion').textContent = history[0]?.version || '—';
 
     if (!history.length) {
         list.textContent = '暂无更新记录。';
@@ -79,7 +79,7 @@
             <div class="update-rail" aria-hidden="true"><span class="update-dot"></span></div>
             <div class="update-body">
                 <h2 class="update-version">v${escapeHTML(entry.version)}${index === 0 ? ' <span class="update-current">当前</span>' : ''}</h2>
-                <p class="update-label">更新：</p>
+                <p class="update-label">${escapeHTML(entry.category || '更新')}：</p>
                 <ol class="update-changes">${(entry.changes || []).map(change => `<li>${escapeHTML(change)}</li>`).join('')}</ol>
             </div>
         </article>
