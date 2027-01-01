@@ -5,7 +5,7 @@
     "source": "GitHub / bilibili / Douyin",
     "qualityDiscovery": {
         "bilibili": "/api/bilibili-video?bvid=BV1AEWszDE8i&cid=33178061834&list=1",
-        "douyin": "/api/douyin-qualities?aweme_id=7562454328633363738"
+        "douyin": "/api/douyin-bugpk?aweme_id=7562454328633363738"
     },
     "sourceLinks": {
         "bilibili": "https://www.bilibili.com/video/BV1AEWszDE8i/",

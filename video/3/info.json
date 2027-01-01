@@ -4,6 +4,10 @@
     "publishedAt": "2026-12-26T22:01:27+08:00",
     "editedAt": "2027-01-01T11:17:19+08:00",
     "source": "Douyin",
+    "qualityDiscovery": {
+        "douyin": "/api/douyin-bugpk?aweme_id=7725470464918686991"
+    },
+    "awaitQualityDiscovery": true,
     "sourceLinks": {
         "Douyin": "https://www.douyin.com/video/7725470464918686991"
     },

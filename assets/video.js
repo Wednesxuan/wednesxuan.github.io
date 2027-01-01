@@ -511,7 +511,8 @@
     async function fetchByteRange(url, start, end) {
         const response = await fetch(url, {
             headers: { Range: `bytes=${start}-${end}` },
-            cache: 'no-store'
+            cache: 'no-store',
+            referrerPolicy: 'no-referrer'
         });
 
         if (response.status !== 206) {
@@ -537,7 +538,8 @@
     async function readMp4Moov(url) {
         const response = await fetch(url, {
             headers: { Range: 'bytes=0-15' },
-            cache: 'no-store'
+            cache: 'no-store',
+            referrerPolicy: 'no-referrer'
         });
         rememberResolvedVideoUrl(response, url);
 
@@ -828,12 +830,16 @@
                 ? item.label.trim()
                 : `清晰度 ${index + 1}`;
             const label = formatQualityLabel(rawLabel, item.fps ?? item.FPS);
-            return {
+            const quality = {
                 ...item,
                 label,
                 src,
                 source: item.source ?? sourceKey
             };
+            if (typeof item.probeSrc === 'string' && item.probeSrc.trim()) {
+                quality.probeSrc = resolveUrl(item.probeSrc);
+            }
+            return quality;
         }).filter(Boolean);
 
         if (!items.length) return;
@@ -1488,7 +1494,7 @@
         wakeControls();
     }
 
-    function setupVideo(info) {
+    async function setupVideo(info) {
         const cover = resolveUrl(info.cover);
         if (cover) els.video.poster = cover;
 
@@ -1521,6 +1527,8 @@
         els.qualityLabel.textContent = state.qualities[0].label;
         renderQualityMenu();
 
+        if (info.awaitQualityDiscovery) await refreshDiscoveredQualities(info);
+
         state.ready = true;
         els.player.dataset.ready = 'true';
         delete els.player.dataset.errorCode;
@@ -1528,7 +1536,7 @@
         hideLoading();
         updateTimeUI();
 
-        refreshDiscoveredQualities(info);
+        if (!info.awaitQualityDiscovery) refreshDiscoveredQualities(info);
         if (state.autoplay) startPlayback();
     }
 
@@ -1558,7 +1566,7 @@
 
             state.info = info;
             renderInfo(info);
-            setupVideo(info);
+            await setupVideo(info);
         } catch (error) {
             els.videoTitle.textContent = '读取视频信息失败';
 
