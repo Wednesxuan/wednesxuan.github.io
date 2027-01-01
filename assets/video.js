@@ -1335,6 +1335,14 @@
         }
     }
 
+    function setVideoCrossOriginForQuality(quality) {
+        if (String(quality?.source ?? '').toLowerCase() === 'douyin') {
+            els.video.crossOrigin = 'anonymous';
+        } else {
+            els.video.removeAttribute('crossorigin');
+        }
+    }
+
     function startPlayback() {
         if (!state.ready) return;
         const video = els.video;
@@ -1348,6 +1356,7 @@
             showLoading('正在加载视频…');
             video.preload = 'metadata';
             resetBufferedUI();
+            setVideoCrossOriginForQuality(quality);
             video.src = quality.src;
             video.load();
             armSourceWatchdog();
@@ -1488,6 +1497,7 @@
         }, { once: true });
 
         showLoading('正在加载视频…');
+        setVideoCrossOriginForQuality(next);
         video.src = next.src;
         video.load();
         armSourceWatchdog();
