@@ -1,0 +1,226 @@
+/* =========================================================
+   播放器更新日志页
+   ========================================================= */
+.update-shell {
+    width: min(100% - 32px, 920px);
+    padding-top: clamp(26px, 4vw, 52px);
+}
+
+.update-hero {
+    padding: 6px 0 28px;
+    text-align: center;
+}
+
+.update-kicker {
+    margin: 0 0 8px;
+    color: var(--primary);
+    font-size: .76rem;
+    font-weight: 750;
+    letter-spacing: .14em;
+}
+
+.update-title {
+    margin: 0;
+    color: var(--on-surface);
+    font-size: clamp(2rem, 5vw, 2.65rem);
+    font-weight: 750;
+    letter-spacing: .02em;
+    line-height: 1.25;
+}
+
+.update-title::after {
+    content: "";
+    display: block;
+    width: 42px;
+    height: 3px;
+    margin: 14px auto 0;
+    border-radius: 999px;
+    background: var(--primary);
+}
+
+.update-intro {
+    max-width: 500px;
+    margin: 14px auto 0;
+    color: var(--on-surface-variant);
+    font-size: .9rem;
+    line-height: 1.8;
+}
+
+.update-panel {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 16px 24px 12px;
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 68%, transparent);
+    border-radius: 24px;
+    background: color-mix(in srgb, var(--surface-container-lowest) 86%, transparent);
+    box-shadow: 0 18px 50px -28px var(--shadow);
+}
+
+.update-rule {
+    margin: 0;
+    padding: 0 0 16px 134px;
+    border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 70%, transparent);
+    color: var(--on-surface-variant);
+    font-size: .75rem;
+    line-height: 1.7;
+}
+
+.update-list {
+    padding-top: 22px;
+}
+
+.update-entry {
+    display: grid;
+    grid-template-columns: 100px 24px minmax(0, 1fr);
+    align-items: start;
+}
+
+.update-date {
+    padding-top: 1px;
+    color: var(--on-surface-variant);
+    font-size: .78rem;
+    line-height: 1.5;
+    letter-spacing: .02em;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.update-rail {
+    position: relative;
+    align-self: stretch;
+    min-height: 100%;
+}
+
+.update-rail::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: color-mix(in srgb, var(--outline-variant) 82%, transparent);
+}
+
+.update-entry:first-child .update-rail::before {
+    top: 8px;
+}
+
+.update-entry:last-child .update-rail::before {
+    bottom: auto;
+    height: 9px;
+}
+
+.update-entry:only-child .update-rail::before {
+    display: none;
+}
+
+.update-dot {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 9px;
+    height: 9px;
+    transform: translateX(-50%);
+    border: 2px solid var(--surface-container-lowest);
+    border-radius: 50%;
+    background: var(--outline);
+    box-shadow: 0 0 0 1px var(--outline-variant);
+}
+
+.update-entry:first-child .update-dot {
+    background: var(--primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.update-body {
+    min-width: 0;
+    padding: 0 0 26px 10px;
+    overflow-wrap: anywhere;
+}
+
+.update-version {
+    margin: 0;
+    color: var(--on-surface);
+    font-size: 1rem;
+    font-weight: 750;
+    letter-spacing: .01em;
+    line-height: 1.5;
+}
+
+.update-current {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: var(--on-primary-container);
+    background: var(--primary-container);
+    font-size: .63rem;
+    font-weight: 650;
+    vertical-align: middle;
+}
+
+.update-label {
+    margin: 6px 0 0;
+    color: var(--on-surface-variant);
+    font-size: .78rem;
+}
+
+.update-changes {
+    margin: 4px 0 0;
+    padding-left: 1.25em;
+    color: var(--on-surface);
+    font-size: .86rem;
+    line-height: 1.85;
+}
+
+.update-changes li::marker {
+    color: var(--primary);
+}
+
+.update-changes li + li {
+    margin-top: 2px;
+}
+
+@media (max-width: 720px) {
+    .update-shell {
+        width: min(100% - 24px, 920px);
+        padding-top: 22px;
+    }
+
+    .update-hero {
+        padding-bottom: 22px;
+    }
+
+    .update-panel {
+        padding: 14px 14px 8px;
+        border-radius: 20px;
+    }
+
+    .update-rule {
+        padding: 0 0 14px;
+        font-size: .7rem;
+    }
+
+    .update-entry {
+        grid-template-columns: 72px 18px minmax(0, 1fr);
+    }
+
+    .update-date {
+        font-size: .69rem;
+    }
+
+    .update-body {
+        padding-left: 6px;
+        padding-bottom: 22px;
+    }
+
+    .update-version {
+        font-size: .93rem;
+    }
+
+    .update-changes {
+        font-size: .82rem;
+    }
+}

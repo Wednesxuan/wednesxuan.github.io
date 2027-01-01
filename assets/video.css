@@ -996,7 +996,18 @@ button {
     right: auto;
     bottom: auto;
     z-index: 30;
-    min-width: 180px;
+    min-width: 200px;
+}
+
+.context-menu a.menu-item {
+    text-decoration: none;
+}
+
+.context-version {
+    color: rgba(255, 255, 255, .56);
+    font-size: .74rem;
+    letter-spacing: .01em;
+    font-variant-numeric: tabular-nums;
 }
 
 .menu-separator {
@@ -1070,27 +1081,118 @@ button {
     word-break: break-all;
 }
 
-/* 播放器下方 */
-.under-player {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 20px;
-    padding: 16px 4px 0;
+/* 快捷键说明弹层 */
+.player-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(10, 8, 14, .64);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
 }
 
-.keyboard-hint {
+.player-overlay[hidden] {
+    display: none;
+}
+
+.player-overlay-card {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    width: min(620px, 100%);
+    max-height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--outline-variant);
+    border-radius: 22px;
+    color: var(--on-surface);
+    background: var(--surface-container-lowest);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .46);
+}
+
+.player-overlay-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 22px 12px;
+}
+
+.player-overlay-kicker {
+    margin: 0 0 4px;
+    color: var(--primary);
+    font-size: .68rem;
+    font-weight: 750;
+    letter-spacing: .1em;
+}
+
+.player-overlay-title {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 750;
+    line-height: 1.35;
+}
+
+.player-overlay-close {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--on-surface-variant);
+    background: transparent;
+    font: inherit;
+    font-size: .78rem;
+    cursor: pointer;
+}
+
+.player-overlay-close:hover {
+    color: var(--on-surface);
+    background: var(--surface-container-high);
+}
+
+.player-overlay-close:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.shortcut-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin: 0;
+    padding: 0 22px 22px;
+    overflow: auto;
+}
+
+.shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 42px;
+    padding: 8px 10px;
+    border: 1px solid var(--outline-variant);
+    border-radius: 12px;
+    background: var(--surface-container-low);
+}
+
+.shortcut-row dt {
+    display: flex;
     align-items: center;
     gap: 4px;
     margin: 0;
     color: var(--on-surface-variant);
-    font-size: .8rem;
 }
 
-.keyboard-hint kbd {
+.shortcut-row dd {
+    margin: 0;
+    color: var(--on-surface-variant);
+    font-size: .8rem;
+    text-align: right;
+}
+
+.shortcut-row kbd {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1099,15 +1201,11 @@ button {
     padding: 0 6px;
     border: 1px solid var(--outline-variant);
     border-radius: 6px;
-    background: var(--surface-container-low);
+    color: var(--on-surface);
+    background: var(--surface-container-lowest);
     font-family: inherit;
     font-size: .72rem;
     font-weight: 650;
-}
-
-.hint-dot {
-    margin: 0 4px;
-    opacity: .6;
 }
 
 .json-link {
@@ -1349,12 +1447,21 @@ button {
         max-height: min(70vh, 360px);
     }
 
-    .keyboard-hint {
-        display: none;
+    .player-overlay {
+        padding: 10px;
     }
 
-    .under-player {
-        justify-content: flex-end;
+    .player-overlay-head {
+        padding: 16px 16px 10px;
+    }
+
+    .player-overlay-title {
+        font-size: 1.15rem;
+    }
+
+    .shortcut-list {
+        grid-template-columns: 1fr;
+        padding: 0 16px 16px;
     }
 
     .video-header {

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#6750A4">
+<meta name="referrer" content="no-referrer">
+<title>更新日志 · 播放器 · Wednesxuan 的小网站</title>
+<link rel="stylesheet" href="../../assets/video.css">
+<link rel="stylesheet" href="/assets/site-background.css">
+<link rel="stylesheet" href="../../assets/player-history.css">
+</head>
+
+<body>
+
+<header class="top-bar">
+    <div class="top-bar-inner">
+        <a class="back-link" id="backLink" href="../../">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+            <span id="backLinkText">返回主页</span>
+        </a>
+        <span class="top-divider" aria-hidden="true"></span>
+        <span class="page-label">播放器</span>
+        <span class="top-spacer"></span>
+        <span class="site-mark">WEDNESXUAN.GITHUB.IO</span>
+    </div>
+</header>
+
+<main class="page-shell update-shell">
+    <article class="update-page">
+        <header class="update-hero">
+            <p class="update-kicker">HTML5 播放器</p>
+            <h1 class="update-title">更新日志</h1>
+            <p class="update-intro">按版本记录播放器的功能添加、问题修复与重构。</p>
+        </header>
+
+        <section class="update-panel" aria-label="播放器更新日志">
+            <p class="update-rule">版本号含义：大型重构与更改 · 小型重构与更改 · 功能添加 · 问题修复</p>
+            <div class="update-list" id="historyList"></div>
+        </section>
+    </article>
+</main>
+
+<script src="../../assets/player-history.js"></script>
+<script>
+(() => {
+    'use strict';
+
+    const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    })[character]);
+
+    const from = new URLSearchParams(location.search).get('from');
+    if (from) {
+        try {
+            const source = new URL(from);
+            if (source.origin === location.origin) {
+                document.getElementById('backLink').href = source.href;
+                document.getElementById('backLinkText').textContent = '返回视频';
+            }
+        } catch { /* 来源地址无效时保留返回主页 */ }
+    }
+
+    const history = Array.isArray(window.PLAYER_HISTORY) ? window.PLAYER_HISTORY : [];
+    const list = document.getElementById('historyList');
+
+    if (!history.length) {
+        list.textContent = '暂无更新记录。';
+        return;
+    }
+
+    list.innerHTML = history.map((entry, index) => `
+        <article class="update-entry">
+            <time class="update-date" datetime="${escapeHTML(entry.date)}">${escapeHTML(entry.date)}</time>
+            <div class="update-rail" aria-hidden="true"><span class="update-dot"></span></div>
+            <div class="update-body">
+                <h2 class="update-version">v${escapeHTML(entry.version)}${index === 0 ? ' <span class="update-current">当前</span>' : ''}</h2>
+                <p class="update-label">更新：</p>
+                <ol class="update-changes">${(entry.changes || []).map(change => `<li>${escapeHTML(change)}</li>`).join('')}</ol>
+            </div>
+        </article>
+    `).join('');
+})();
+</script>
+
+</body>
+</html>

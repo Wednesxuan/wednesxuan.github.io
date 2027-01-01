@@ -46,7 +46,12 @@
         descriptionBlock: $('descriptionBlock'),
         videoDescription: $('videoDescription'),
         contextMenu: $('contextMenu'),
+        contextShortcuts: $('contextShortcuts'),
+        contextHistory: $('contextHistory'),
+        contextVersion: $('contextVersion'),
         contextStats: $('contextStats'),
+        shortcutsDialog: $('shortcutsDialog'),
+        shortcutsClose: $('shortcutsClose'),
         statsPanel: $('statsPanel'),
         statsClose: $('statsClose'),
         statId: $('statId'),
@@ -1217,6 +1222,37 @@
         state.statsTimer = 0;
     }
 
+    function closeShortcutsDialog() {
+        if (els.shortcutsDialog.hidden) return;
+
+        els.shortcutsDialog.hidden = true;
+        if (document.activeElement instanceof Element && els.shortcutsDialog.contains(document.activeElement)) {
+            els.player.focus({ preventScroll: true });
+        }
+    }
+
+    function openShortcutsDialog() {
+        closeMenus();
+        hideStats();
+        els.shortcutsDialog.hidden = false;
+        wakeControls();
+        els.shortcutsClose.focus({ preventScroll: true });
+    }
+
+    function setupPlayerVersion() {
+        const history = Array.isArray(window.PLAYER_HISTORY) ? window.PLAYER_HISTORY : [];
+        const version = history[0]?.version || '';
+        els.contextVersion.textContent = version;
+
+        try {
+            const target = new URL('/update/videoplayer/', location.href);
+            target.searchParams.set('from', location.href);
+            els.contextHistory.href = target.href;
+        } catch {
+            /* 地址无法解析时沿用 HTML 中的默认链接 */
+        }
+    }
+
     function setSpeed(rate) {
         state.rate = rate;
         els.video.playbackRate = rate;
@@ -2218,6 +2254,7 @@
 
     els.player.addEventListener('contextmenu', event => {
         event.preventDefault();
+        if (!els.shortcutsDialog.hidden) return;
         closeMenus();
 
         const rect = els.player.getBoundingClientRect();
@@ -2234,6 +2271,18 @@
     els.contextStats.addEventListener('click', () => {
         closeMenus();
         showStats();
+    });
+
+    els.contextShortcuts.addEventListener('click', openShortcutsDialog);
+
+    els.contextHistory.addEventListener('click', () => {
+        closeMenus();
+    });
+
+    els.shortcutsClose.addEventListener('click', closeShortcutsDialog);
+
+    els.shortcutsDialog.addEventListener('click', event => {
+        if (event.target === els.shortcutsDialog) closeShortcutsDialog();
     });
 
     els.statsClose.addEventListener('click', hideStats);
@@ -2314,8 +2363,11 @@
         if (event.key === 'Escape') {
             closeMenus();
             hideStats();
+            closeShortcutsDialog();
             return;
         }
+
+        if (!els.shortcutsDialog.hidden) return;
 
         if (!state.ready) return;
 
@@ -2373,5 +2425,6 @@
         if (nextId !== videoId) location.reload();
     });
 
+    setupPlayerVersion();
     boot();
 })();
