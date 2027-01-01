@@ -274,17 +274,18 @@
         hideSourceFallbackPrompt();
     }
 
-    function getNextSourceFallback() {
+    function getNextSourceFallback(timedOut = false) {
         const quality = state.qualities[state.activeQuality];
         if (!quality) return null;
 
         const role = getSourceRole(quality.source ?? state.info?.source);
         const currentName = state.usingMirror ? '镜像' : (role === 'direct' ? '直连' : getSourceLabel(quality.source));
+        const failureMessage = timedOut ? `${currentName} 10 秒内没有正常播放` : `${currentName}加载失败`;
 
         if (role === 'direct' && !state.usingMirror && quality.mirrorSrc) {
             return {
                 kind: 'mirror',
-                message: `${currentName} 10 秒内没有正常播放`,
+                message: failureMessage,
                 buttonText: '切换到 gh-proxy 镜像'
             };
         }
@@ -296,7 +297,7 @@
                 return {
                     kind: 'source',
                     sourceIndex: index,
-                    message: `${currentName} 10 秒内没有正常播放`,
+                    message: failureMessage,
                     buttonText: `切换到 ${getSourceLabel(state.sources[index].source)}`
                 };
             }
@@ -317,7 +318,7 @@
         window.clearTimeout(state.fallbackTimer);
         state.fallbackTimer = 0;
 
-        const option = getNextSourceFallback();
+        const option = getNextSourceFallback(keepLoading);
         if (option) {
             if (!keepLoading) hideLoading();
             showSourceFallbackPrompt(option);
