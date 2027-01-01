@@ -998,6 +998,11 @@
         setSeekStyleProperty('--buffered', buffered.toFixed(5));
     }
 
+    function resetBufferedUI() {
+        state.bufferedRatio = 0;
+        setSeekStyleProperty('--buffered', '0');
+    }
+
     function updateTimeUI() {
         const video = els.video;
         const total = Number.isFinite(video.duration) ? video.duration : 0;
@@ -1336,6 +1341,7 @@
             els.player.dataset.started = 'true';
             showLoading('正在加载视频…');
             video.preload = 'metadata';
+            resetBufferedUI();
             video.src = quality.src;
             video.load();
             armSourceWatchdog();
@@ -1448,6 +1454,7 @@
         state.usingMirror = false;
         els.qualityLabel.textContent = next.label;
         renderQualityMenu();
+        resetBufferedUI();
         ensureBitrateDetection();
 
         if (wasInError) {
